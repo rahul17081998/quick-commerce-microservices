@@ -24,7 +24,7 @@ public class AuthEventConsumer {
     private final EmailService emailService;
     private final NotificationLogRepository logRepo;
 
-    @Value("${ADMIN_EMAIL:admin@blinkit.com}")
+    @Value("${ADMIN_EMAIL:velinq.dev@gmail.com}")
     private String adminEmail;
 
     @KafkaListener(topics = "user.registered", groupId = "notification-service",
