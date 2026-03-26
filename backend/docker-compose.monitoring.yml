@@ -45,8 +45,13 @@ services:
       - GF_UNIFIED_ALERTING_ENABLED=true
     volumes:
       - grafana_data:/var/lib/grafana
-      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      # Dev: mount provisioning subdirs individually so oracle-vm-alerts.yml is excluded
+      - ./grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ./grafana/provisioning/alerting/infra-alerts.yml:/etc/grafana/provisioning/alerting/infra-alerts.yml:ro
+      # Dev: both main dashboards and dev-only dashboards (includes Mac System Resources)
       - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - ./grafana/dashboards-dev:/var/lib/grafana/dashboards-dev:ro
     depends_on:
       - prometheus
     networks:
