@@ -4,3 +4,7 @@ spring:
       uri: ${MONGO_URI}
       database: payment_db
       auto-index-creation: true
+
+razorpay:
+  key-id: ${RAZORPAY_KEY_ID:}
+  key-secret: ${RAZORPAY_KEY_SECRET:}
