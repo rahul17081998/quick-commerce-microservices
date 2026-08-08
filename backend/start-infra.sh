@@ -8,13 +8,64 @@
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 
+# ── Resolve docker compose command (plugin vs standalone) ─────────
+# Newer Docker Desktop installs 'docker compose' (plugin).
+# Homebrew installs 'docker-compose' (standalone).
+# Try plugin first; fall back to standalone.
+if docker compose version >/dev/null 2>&1; then
+  DC="docker compose"
+elif command -v docker-compose >/dev/null 2>&1; then
+  DC="docker-compose"
+else
+  echo "[INFRA] ERROR: Neither 'docker compose' plugin nor 'docker-compose' found."
+  echo "        Run: brew install docker-compose"
+  exit 1
+fi
+
 # ── Step 1: Ensure Docker is reachable ───────────────────────────
 echo ""
 echo "[INFRA] Checking Docker runtime..."
+
+OS="$(uname -s)"
+
+# On macOS: fix missing/broken docker CLI before trying anything else
+if [ "$OS" = "Darwin" ]; then
+  DOCKER_BIN="$(command -v docker 2>/dev/null || true)"
+
+  # Detect broken symlink (exists in PATH but points to non-existent target)
+  DOCKER_BROKEN=false
+  if [ -n "$DOCKER_BIN" ] && [ ! -x "$DOCKER_BIN" ]; then
+    DOCKER_BROKEN=true
+  fi
+  # Also detect if 'docker' resolves but actually fails (e.g. broken Docker Desktop symlink)
+  if [ -n "$DOCKER_BIN" ] && ! "$DOCKER_BIN" --version >/dev/null 2>&1; then
+    DOCKER_BROKEN=true
+  fi
+
+  if [ -z "$DOCKER_BIN" ] || [ "$DOCKER_BROKEN" = "true" ]; then
+    echo "[INFRA] Docker CLI not found or broken — installing via Homebrew..."
+
+    # Remove known broken Docker Desktop symlinks
+    for broken_link in /usr/local/bin/docker /usr/local/bin/docker-compose; do
+      if [ -L "$broken_link" ] && [ ! -e "$broken_link" ]; then
+        echo "[INFRA] Removing broken symlink: $broken_link"
+        sudo rm "$broken_link"
+      fi
+    done
+
+    if ! command -v brew >/dev/null 2>&1; then
+      echo "[INFRA] ERROR: Homebrew not found. Install it from https://brew.sh then re-run."
+      exit 1
+    fi
+
+    brew install docker docker-compose
+    echo "[INFRA] ✅ Docker CLI installed."
+  fi
+fi
+
 if ! docker info >/dev/null 2>&1; then
-  OS="$(uname -s)"
   if [ "$OS" = "Darwin" ] && command -v colima >/dev/null 2>&1; then
-    echo "[INFRA] Docker not reachable on macOS — starting Colima..."
+    echo "[INFRA] Docker not reachable — starting Colima..."
     colima start
     echo -n "[INFRA] Waiting for Docker socket "
     for i in $(seq 1 20); do
@@ -37,7 +88,7 @@ if ! docker info >/dev/null 2>&1; then
       echo "        On Oracle VM, ensure Docker is running: sudo systemctl start docker"
       echo "        Or add your user to docker group: sudo usermod -aG docker \$USER"
     else
-      echo "        On macOS: run 'colima start' or start Docker Desktop"
+      echo "        On macOS: run 'colima start' or install Docker CLI: brew install docker"
     fi
     exit 1
   fi
@@ -54,10 +105,10 @@ echo "[INFRA] Checking Docker infra containers..."
 # dev:  full infra (Kafka + local Redis + UIs)
 COMPOSE_PROFILE="${PROFILE:-dev}"
 if [ "$COMPOSE_PROFILE" = "prod" ] && [ -f "$SCRIPT_DIR/docker-compose.kafka-prod.yml" ]; then
-  COMPOSE_CMD="docker compose -f $SCRIPT_DIR/docker-compose.kafka-prod.yml"
+  COMPOSE_CMD="$DC -f $SCRIPT_DIR/docker-compose.kafka-prod.yml"
   echo "[INFRA] Prod mode: using kafka-only compose (Redis = Upstash)"
 else
-  COMPOSE_CMD="docker compose -f $SCRIPT_DIR/docker-compose.infra.yml"
+  COMPOSE_CMD="$DC -f $SCRIPT_DIR/docker-compose.infra.yml"
 fi
 
 KAFKA_RUNNING=$(docker ps --filter "name=blinkit-kafka" --filter "status=running" --format "{{.Names}}" 2>/dev/null | grep -x "blinkit-kafka" || true)
@@ -174,12 +225,17 @@ if [ -n "$MONITORING_COMPOSE" ]; then
   fi
 
   # Bring down first to clear any stale network references, then bring up fresh
-  docker compose -f "$MONITORING_COMPOSE" down 2>/dev/null
-  docker compose -f "$MONITORING_COMPOSE" up -d 2>/dev/null
+  # Always run from SCRIPT_DIR so relative paths in compose files (env_file: .env.dev) resolve correctly
+  (cd "$SCRIPT_DIR" && $DC -f "$MONITORING_COMPOSE" down 2>/dev/null)
+  if ! (cd "$SCRIPT_DIR" && $DC -f "$MONITORING_COMPOSE" up -d); then
+    echo "[INFRA] ⚠️  Monitoring stack failed to start. Check docker-compose.monitoring.yml"
+    echo "        Try manually: cd backend && docker-compose -f docker-compose.monitoring.yml up -d"
+  else
   echo "[INFRA] ✅ Monitoring stack started."
   echo "        Prometheus → http://localhost:9090"
   echo "        Grafana    → http://localhost:3000"
   echo ""
+  fi
 else
   echo "[INFRA] No monitoring compose file found — skipping monitoring startup."
 fi

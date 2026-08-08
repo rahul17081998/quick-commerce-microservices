@@ -6,6 +6,15 @@
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 
+# ── Resolve docker compose command (plugin vs standalone) ─────────
+if docker compose version >/dev/null 2>&1; then
+  DC="docker compose"
+elif command -v docker-compose >/dev/null 2>&1; then
+  DC="docker-compose"
+else
+  DC="docker-compose"  # best-effort fallback
+fi
+
 # ── Step 1: Stop Spring Boot services ────────────────────────────
 echo ""
 echo "[STOP] Stopping Spring Boot services..."
@@ -19,11 +28,11 @@ if ! docker info >/dev/null 2>&1; then
 else
   # Stop kafka-only prod compose if it was used
   if [ -f "$SCRIPT_DIR/docker-compose.kafka-prod.yml" ]; then
-    docker compose -f "$SCRIPT_DIR/docker-compose.kafka-prod.yml" down 2>/dev/null
+    $DC -f "$SCRIPT_DIR/docker-compose.kafka-prod.yml" down 2>/dev/null
   fi
   # Stop full dev infra compose if it was used
   if [ -f "$SCRIPT_DIR/docker-compose.infra.yml" ]; then
-    docker compose -f "$SCRIPT_DIR/docker-compose.infra.yml" down 2>/dev/null
+    $DC -f "$SCRIPT_DIR/docker-compose.infra.yml" down 2>/dev/null
   fi
   echo "[STOP] ✅ Docker containers stopped."
 fi
@@ -55,8 +64,8 @@ else
   fi
   # Stop both dev and prod compose files — they share the same container names,
   # so whichever was used to start the stack, this ensures it's fully stopped.
-  docker compose -f "$SCRIPT_DIR/docker-compose.monitoring.yml" down 2>/dev/null
-  docker compose -f "$SCRIPT_DIR/docker-compose.monitoring.prod.yml" down 2>/dev/null
+  $DC -f "$SCRIPT_DIR/docker-compose.monitoring.yml" down 2>/dev/null
+  $DC -f "$SCRIPT_DIR/docker-compose.monitoring.prod.yml" down 2>/dev/null
   echo "[STOP] ✅ Monitoring stack stopped."
 fi
 

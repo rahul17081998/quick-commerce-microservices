@@ -12,6 +12,10 @@ contactPoints:
         settings:
           addresses: ${ADMIN_EMAIL}
           singleEmail: false
+          # Pipe-delimited subject: "Blinkit Infra | <SEVERITY> | <COMPONENT> <STATE>"
+          #   firing  → CRITICAL | <COMPONENT> DOWN   (OVERALL → OVERALL DEGRADED)
+          #   resolved→ RESOLVED | <COMPONENT> UP     (OVERALL → OVERALL RECOVERED)
+          subject: 'Blinkit Infra | {{ if eq .Status "firing" }}CRITICAL{{ else }}RESOLVED{{ end }} | {{ if eq .Status "firing" }}{{ if eq .GroupLabels.component "OVERALL" }}OVERALL DEGRADED{{ else }}{{ .GroupLabels.component }} DOWN{{ end }}{{ else }}{{ if eq .GroupLabels.component "OVERALL" }}OVERALL RECOVERED{{ else }}{{ .GroupLabels.component }} UP{{ end }}{{ end }}'
           message: |
             {{ len .Alerts.Firing }} alert(s) firing, {{ len .Alerts.Resolved }} resolved.
 
@@ -24,9 +28,10 @@ contactPoints:
             {{ end }}
 
             {{ range .Alerts.Resolved }}
-            ✅ RESOLVED: {{ .Labels.alertname }}
+            ✅ RECOVERED: {{ .Labels.component }} is working fine now
+            Alert     : {{ .Labels.alertname }}
             Component : {{ .Labels.component }}
-            Resolved  : {{ .EndsAt.Format "2006-01-02 15:04:05 IST" }}
+            Recovered : {{ .EndsAt.Format "2006-01-02 15:04:05 IST" }}
             {{ end }}
         disableResolveMessage: false
 
@@ -35,8 +40,8 @@ policies:
   - orgId: 1
     receiver: blinkit-email
     group_by: ['alertname', 'component']
-    group_wait: 30s
-    group_interval: 5m
+    group_wait: 10s
+    group_interval: 1m
     repeat_interval: 2h
 
 # ── Alert Rules ───────────────────────────────────────────────────────────────
@@ -44,20 +49,21 @@ groups:
   - orgId: 1
     name: infra-health
     folder: Blinkit Alerts
-    interval: 1m
+    # Evaluate every 10s so a >20s outage is caught quickly (see `for` on each rule).
+    interval: 10s
 
     rules:
 
-      # Fires when any individual component (MongoDB/Redis/Kafka/CDN) is FAILED for > 1 min
+      # Fires when any individual component (MongoDB/Redis/Kafka/CDN) is FAILED for > 20s
       - uid: infra-comp-down-v2
         title: Infrastructure Component Down
         condition: C
-        for: 1m
+        for: 20s
         labels:
           severity: critical
         annotations:
           summary: "{{ $labels.component }} is DOWN"
-          description: "{{ $labels.component }} has been FAILED for more than 1 minute. Check the Blinkit Grafana infra health panel."
+          description: "{{ $labels.component }} has been FAILED for more than 20 seconds. Check the Blinkit Grafana infra health panel."
         data:
           - refId: A
             datasourceUid: prometheus
@@ -73,6 +79,7 @@ groups:
             model:
               type: threshold
               refId: C
+              expression: A
               conditions:
                 - evaluator:
                     type: lt
@@ -84,11 +91,11 @@ groups:
                   reducer:
                     type: last
 
-      # Fires when OVERALL is FAILED for > 2 min (one or more components are down)
+      # Fires when OVERALL is FAILED for > 30s (one or more components are down)
       - uid: infra-overall-down-v2
         title: Blinkit Infrastructure Degraded
         condition: C
-        for: 2m
+        for: 30s
         labels:
           severity: critical
           component: OVERALL
@@ -110,6 +117,7 @@ groups:
             model:
               type: threshold
               refId: C
+              expression: A
               conditions:
                 - evaluator:
                     type: lt

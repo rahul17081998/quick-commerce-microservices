@@ -1,0 +1,82 @@
+# Prometheus Recording Rules — Infrastructure Health
+#
+# These rules compute blinkit_infra_status and blinkit_infra_response_ms
+# from native exporter metrics (mongodb-exporter, redis-exporter, kafka-exporter, blackbox-exporter).
+#
+# Why recording rules:
+#   - Grafana alert rules query blinkit_infra_status{component=...} — no change needed there
+#   - Dashboard panels query blinkit_infra_status — no change needed
+#   - The labels component=MONGODB/REDIS/KAFKA/CDN/OVERALL exactly match existing alerts
+#
+# Evaluated every 15s (same as prometheus scrape_interval).
+
+groups:
+  - name: blinkit_infra_health
+    interval: 15s
+    rules:
+
+      # ── MongoDB ────────────────────────────────────────────────────────────────
+      # mongodb_up=1 if the exporter successfully connected to MongoDB Atlas, 0 otherwise.
+      - record: blinkit_infra_status
+        expr: mongodb_up
+        labels:
+          component: MONGODB
+
+      # scrape_duration_seconds is how long Prometheus took to scrape the exporter
+      # endpoint — which includes the MongoDB connection round-trip. Convert to ms.
+      - record: blinkit_infra_response_ms
+        expr: scrape_duration_seconds{job="mongodb-exporter"} * 1000
+        labels:
+          component: MONGODB
+
+      # ── Redis ──────────────────────────────────────────────────────────────────
+      # redis_up=1 if the exporter successfully connected to Redis, 0 otherwise.
+      - record: blinkit_infra_status
+        expr: redis_up
+        labels:
+          component: REDIS
+
+      - record: blinkit_infra_response_ms
+        expr: scrape_duration_seconds{job="redis-exporter"} * 1000
+        labels:
+          component: REDIS
+
+      # ── Kafka ──────────────────────────────────────────────────────────────────
+      # kafka_brokers = number of live brokers. clamp_max to 1 → 1=UP, 0=DOWN.
+      - record: blinkit_infra_status
+        expr: clamp_max(kafka_brokers, 1)
+        labels:
+          component: KAFKA
+
+      - record: blinkit_infra_response_ms
+        expr: scrape_duration_seconds{job="kafka-exporter"} * 1000
+        labels:
+          component: KAFKA
+
+      # ── CDN (Cloudinary) ───────────────────────────────────────────────────────
+      # probe_success=1 if the HTTP probe to api.cloudinary.com succeeded, 0 otherwise.
+      # The blackbox-exporter accepts 2xx/3xx/4xx responses as "success" per blackbox.yml.
+      - record: blinkit_infra_status
+        expr: probe_success{job="cloudinary-cdn"}
+        labels:
+          component: CDN
+
+      # probe_duration_seconds = actual HTTP round-trip time (more accurate than scrape duration).
+      - record: blinkit_infra_response_ms
+        expr: probe_duration_seconds{job="cloudinary-cdn"} * 1000
+        labels:
+          component: CDN
+
+      # ── OVERALL ────────────────────────────────────────────────────────────────
+      # OVERALL=1 only if ALL 4 components are UP. min() aggregation: 0 if any is 0.
+      # min() without by() drops all labels; we re-add component=OVERALL via labels field.
+      - record: blinkit_infra_status
+        expr: min(blinkit_infra_status{component=~"MONGODB|REDIS|KAFKA|CDN"})
+        labels:
+          component: OVERALL
+
+      # OVERALL response_ms = worst (max) of all component response times.
+      - record: blinkit_infra_response_ms
+        expr: max(blinkit_infra_response_ms{component=~"MONGODB|REDIS|KAFKA|CDN"})
+        labels:
+          component: OVERALL

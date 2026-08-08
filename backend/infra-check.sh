@@ -66,6 +66,19 @@ REDIS_HOST="${REDIS_HOST:-localhost}"
 REDIS_PORT="${REDIS_PORT:-6379}"
 KAFKA_BOOTSTRAP_SERVERS="${KAFKA_BOOTSTRAP_SERVERS:-localhost:9092}"
 
+# ── Resolve mongosh binary ────────────────────────────────────────
+# mongosh may live outside PATH (e.g. ~/.mongodb/mongosh on macOS).
+# Check PATH first, then known fallback locations.
+if command -v mongosh >/dev/null 2>&1; then
+  MONGOSH="$(command -v mongosh)"
+elif [ -x "/opt/homebrew/bin/mongosh" ]; then
+  MONGOSH="/opt/homebrew/bin/mongosh"
+elif [ -x "/usr/local/bin/mongosh" ]; then
+  MONGOSH="/usr/local/bin/mongosh"
+else
+  MONGOSH=""
+fi
+
 print_header() {
   echo ""
   echo -e "${BLUE}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
@@ -92,11 +105,15 @@ check() {
 # ─────────────────────────────────────────────────────────────────
 print_header "1. MongoDB Atlas Connectivity"
 
+if [ -z "$MONGOSH" ]; then
+  echo -e "  ${RED}[SKIP]${NC} mongosh not found — install it: brew install mongosh"
+  TOTAL_FAIL=$((TOTAL_FAIL + 4))
+else
 MONGO_TEST_DOC_ID="infra_check_$(date +%s)"
 MONGO_DB="connectivity_test_db"
 
 # Insert document
-MONGO_INSERT=$(mongosh "${MONGO_URI}" --quiet --eval "
+MONGO_INSERT=$("$MONGOSH" "${MONGO_URI}" --quiet --eval "
   db = db.getSiblingDB('${MONGO_DB}');
   const result = db.connectivity_check.insertOne({
     _id: '${MONGO_TEST_DOC_ID}',
@@ -114,7 +131,7 @@ else
 fi
 
 # Read back document
-MONGO_READ=$(mongosh "${MONGO_URI}" --quiet --eval "
+MONGO_READ=$("$MONGOSH" "${MONGO_URI}" --quiet --eval "
   db = db.getSiblingDB('${MONGO_DB}');
   const doc = db.connectivity_check.findOne({_id: '${MONGO_TEST_DOC_ID}'});
   print(doc ? doc.test : 'not_found');
@@ -127,7 +144,7 @@ else
 fi
 
 # Count documents in collection
-MONGO_COUNT=$(mongosh "${MONGO_URI}" --quiet --eval "
+MONGO_COUNT=$("$MONGOSH" "${MONGO_URI}" --quiet --eval "
   db = db.getSiblingDB('${MONGO_DB}');
   print(db.connectivity_check.countDocuments({_id: '${MONGO_TEST_DOC_ID}'}));
 " 2>/dev/null | tail -1)
@@ -139,21 +156,22 @@ else
 fi
 
 # Delete document
-MONGO_DELETE=$(mongosh "${MONGO_URI}" --quiet --eval "
+MONGO_DELETE=$("$MONGOSH" "${MONGO_URI}" --quiet --eval "
   db = db.getSiblingDB('${MONGO_DB}');
   const result = db.connectivity_check.deleteOne({_id: '${MONGO_TEST_DOC_ID}'});
   print(result.deletedCount == 1 ? 'ok' : 'fail');
 " 2>/dev/null | tail -1)
 
-if [ "$MONGO_DELETE" = "ok" ]; then
+if [ "$MONGO_DELETE" = "ok" ]; then\
   check "MongoDB DELETE document" "pass" "deleted successfully, collection clean"
 else
   check "MongoDB DELETE document" "fail" "deleteOne returned: $MONGO_DELETE"
 fi
 
 # Drop test database
-mongosh "${MONGO_URI}" --quiet --eval "db.getSiblingDB('${MONGO_DB}').dropDatabase();" 2>/dev/null
+"$MONGOSH" "${MONGO_URI}" --quiet --eval "db.getSiblingDB('${MONGO_DB}').dropDatabase();" 2>/dev/null
 check "MongoDB CLEANUP (drop test db)" "pass" "${MONGO_DB} dropped"
+fi
 
 # ─────────────────────────────────────────────────────────────────
 # 2. REDIS
@@ -320,8 +338,9 @@ else
     UPLOAD_PUBLIC_ID="blinkit/infra_check/connectivity_test_${UPLOAD_TS}"
 
     # Sign: SHA1 of "public_id=<id>&timestamp=<ts><api_secret>"
-    UPLOAD_SIG=$(echo -n "public_id=${UPLOAD_PUBLIC_ID}&timestamp=${UPLOAD_TS}${CLOUDINARY_API_SECRET}" \
-      | openssl dgst -sha1 -hex | awk '{print $2}')
+    # Use printf to avoid echo -n portability issues in sh vs bash
+    UPLOAD_SIG=$(printf '%s' "public_id=${UPLOAD_PUBLIC_ID}&timestamp=${UPLOAD_TS}${CLOUDINARY_API_SECRET}" \
+      | openssl dgst -sha1 -hex | awk '{print $NF}')
 
     UPLOAD_RESPONSE=$(curl -s --max-time 15 \
       -F "file=@${TEST_IMAGE}" \
@@ -346,7 +365,7 @@ else
 
       # Delete the uploaded test image (clean up)
       TS=$(date +%s)
-      DEL_SIG=$(echo -n "public_id=${UPLOAD_PUBLIC_ID}&timestamp=${TS}${CLOUDINARY_API_SECRET}" | openssl dgst -sha1 -hex | awk '{print $2}')
+      DEL_SIG=$(printf '%s' "public_id=${UPLOAD_PUBLIC_ID}&timestamp=${TS}${CLOUDINARY_API_SECRET}" | openssl dgst -sha1 -hex | awk '{print $NF}')
       DELETE_RESPONSE=$(curl -s --max-time 10 \
         -X POST \
         -F "public_id=${UPLOAD_PUBLIC_ID}" \
