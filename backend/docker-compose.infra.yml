@@ -14,6 +14,7 @@ volumes:
   redis-data:
   kafka-data:
   zookeeper-data:
+  zookeeper-log:
 
 services:
 
@@ -29,6 +30,12 @@ services:
       ZOOKEEPER_TICK_TIME: 2000
     volumes:
       - zookeeper-data:/var/lib/zookeeper/data
+      # Transaction log dir. Without a named volume it is an anonymous volume
+      # that is lost whenever the container is recreated: Zookeeper then forgets
+      # every topic created since its last snapshot, while kafka-data still holds
+      # those partitions with their old topic IDs → INCONSISTENT_TOPIC_ID and
+      # partitions with no usable leader. Must persist alongside zookeeper-data.
+      - zookeeper-log:/var/lib/zookeeper/log
     healthcheck:
       test: ["CMD", "nc", "-z", "localhost", "2181"]
       interval: 10s
@@ -103,6 +110,9 @@ services:
   # Browse Redis keys visually at localhost:9191
   redis-commander:
     image: rediscommander/redis-commander:latest
+    # Image is published for amd64 only — runs under emulation on Apple Silicon.
+    # Declaring the platform explicitly silences the platform-mismatch warning.
+    platform: linux/amd64
     container_name: blinkit-redis-ui
     networks: [blinkit-network]
     ports:

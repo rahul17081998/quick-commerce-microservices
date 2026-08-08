@@ -1,0 +1,63 @@
+# ─────────────────────────────────────────────────────────────────
+# Redis keep-alive — stops Upstash deleting the free prod database
+#
+# Upstash deletes free databases after 14 days without activity.
+# This job writes and reads back a "keepalive" key every 3 days via the
+# Upstash REST API, which counts as activity.
+#
+# If the database is gone or credentials are wrong, the job FAILS and
+# GitHub emails you — so you hear about it before the next deploy.
+#
+# Required repository secrets (Settings → Secrets and variables → Actions):
+#   UPSTASH_REDIS_REST_URL    e.g. https://xxxx-12345.upstash.io
+#   UPSTASH_REDIS_REST_TOKEN  the database's REST token (not the Redis password)
+# Both are on the database page in console.upstash.com → "REST API".
+#
+# Note: GitHub pauses scheduled workflows in public repos after 60 days
+# with no repository activity (you get an email; re-enable with one click
+# under Actions → Redis keep-alive).
+# ─────────────────────────────────────────────────────────────────
+name: Redis keep-alive
+
+on:
+  schedule:
+    - cron: "0 6 */3 * *"   # every 3 days at 06:00 UTC
+  workflow_dispatch:         # allow manual runs from the Actions tab
+
+permissions:
+  contents: read
+
+jobs:
+  keepalive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ping Upstash Redis (SET + GET)
+        env:
+          URL: ${{ secrets.UPSTASH_REDIS_REST_URL }}
+          TOKEN: ${{ secrets.UPSTASH_REDIS_REST_TOKEN }}
+        run: |
+          set -eu
+          if [ -z "$URL" ] || [ -z "$TOKEN" ]; then
+            echo "::error::UPSTASH_REDIS_REST_URL / UPSTASH_REDIS_REST_TOKEN secrets are not set"
+            exit 1
+          fi
+
+          STAMP="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+
+          # SET keepalive <timestamp> EX 30 days — a real write counts as activity
+          SET=$(curl -sS --fail-with-body --max-time 20 \
+            -H "Authorization: Bearer $TOKEN" \
+            "$URL/set/keepalive/$STAMP/EX/2592000")
+          echo "SET -> $SET"
+
+          # GET it back and verify the round trip
+          GET=$(curl -sS --fail-with-body --max-time 20 \
+            -H "Authorization: Bearer $TOKEN" \
+            "$URL/get/keepalive")
+          echo "GET -> $GET"
+
+          case "$GET" in
+            *"$STAMP"*) echo "Upstash Redis is alive (keepalive=$STAMP)" ;;
+            *) echo "::error::Upstash keep-alive round trip failed: $GET"; exit 1 ;;
+          esac

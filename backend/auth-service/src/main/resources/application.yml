@@ -6,7 +6,7 @@ spring:
     name: auth-service
   config:
     import:
-      - optional:file:.env[.properties]       # when CWD = backend/ (start-backend.sh)
+      - optional:file:.env[.properties]       # when CWD = backend/ (start.sh)
       - optional:file:../.env[.properties]    # when CWD = service dir (IntelliJ)
       - configserver:${CONFIG_SERVER_URL}
   data:

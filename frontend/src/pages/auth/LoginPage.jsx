@@ -9,6 +9,7 @@ import { authApi } from '../../api/auth.api';
 import { userApi } from '../../api/user.api';
 import { useAuthStore } from '../../stores/authStore';
 import { useProfileStore } from '../../stores/profileStore';
+import { useCartStore } from '../../stores/cartStore';
 import { AuthLayout } from './AuthLayout';
 
 const loginSchema = z.object({
@@ -39,6 +40,9 @@ export default function LoginPage() {
 
       const { userId, email, role, accessToken, refreshToken } = res.data.data;
       setAuth({ userId, email, role, accessToken, refreshToken });
+
+      // Move anything added to the cart as a guest into the user's cart
+      await useCartStore.getState().mergeGuestCart();
 
       // Fetch profile immediately so avatar shows in header right away
       try {

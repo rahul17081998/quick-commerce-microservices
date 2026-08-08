@@ -74,12 +74,12 @@ function AppRoutes() {
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/reset-password/:token" element={<ResetPasswordPage />} />
 
-        {/* ── Customer Routes ─────────────────────────────── */}
-        <Route path="/" element={<ProtectedRoute><HomePage /></ProtectedRoute>} />
-        <Route path="/category/:slug" element={<ProtectedRoute><CategoryPage /></ProtectedRoute>} />
-        <Route path="/search" element={<ProtectedRoute><SearchPage /></ProtectedRoute>} />
-        <Route path="/product/:productId" element={<ProtectedRoute><ProductDetailPage /></ProtectedRoute>} />
-        <Route path="/cart"              element={<ProtectedRoute><CartPage /></ProtectedRoute>} />
+        {/* ── Customer Routes (browse + cart are open to guests; checkout needs login) ── */}
+        <Route path="/" element={<HomePage />} />
+        <Route path="/category/:slug" element={<CategoryPage />} />
+        <Route path="/search" element={<SearchPage />} />
+        <Route path="/product/:productId" element={<ProductDetailPage />} />
+        <Route path="/cart"              element={<CartPage />} />
         <Route path="/checkout"          element={<ProtectedRoute><CheckoutPage /></ProtectedRoute>} />
         <Route path="/orders"            element={<ProtectedRoute><OrdersPage /></ProtectedRoute>} />
         <Route path="/orders/:orderId"   element={<ProtectedRoute><OrderDetailPage /></ProtectedRoute>} />

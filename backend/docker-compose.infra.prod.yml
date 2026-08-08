@@ -17,21 +17,21 @@
 services:
 
   zookeeper:
-    ports:
+    ports: !override   # replace (not append) the base port list
       - "127.0.0.1:2181:2181"
 
   kafka:
-    ports:
+    ports: !override   # replace (not append) the base port list
       - "127.0.0.1:9092:9092"
 
   kafka-ui:
-    ports:
+    ports: !override   # replace (not append) the base port list
       - "127.0.0.1:9093:8080"
 
   redis:
-    ports:
+    ports: !override   # replace (not append) the base port list
       - "127.0.0.1:6379:6379"
 
   redis-commander:
-    ports:
+    ports: !override   # replace (not append) the base port list
       - "127.0.0.1:9191:8081"

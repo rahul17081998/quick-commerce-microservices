@@ -1,5 +1,9 @@
 import { create } from 'zustand';
 import { cartApi } from '../api/cart.api';
+import { useAuthStore } from './authStore';
+
+// Guests keep a local-only cart; it is pushed to the backend on login (mergeGuestCart).
+const isGuest = () => !useAuthStore.getState().isLoggedIn;
 
 export const useCartStore = create((set, get) => ({
   cartId: null,
@@ -48,6 +52,7 @@ export const useCartStore = create((set, get) => ({
     }
 
     // Backend sync
+    if (isGuest()) return;
     try {
       if (newQty === 1) {
         await cartApi.addItem(product.productId, 1);
@@ -75,6 +80,7 @@ export const useCartStore = create((set, get) => ({
     }
 
     // Backend sync
+    if (isGuest()) return;
     try {
       if (newQty === 0) {
         await cartApi.removeItem(productId);
@@ -88,6 +94,7 @@ export const useCartStore = create((set, get) => ({
 
   deleteItem: async (productId) => {
     set({ items: get().items.filter(i => i.productId !== productId) });
+    if (isGuest()) return;
     try { await cartApi.removeItem(productId); } catch (e) { console.error(e); }
   },
 
@@ -97,6 +104,7 @@ export const useCartStore = create((set, get) => ({
   },
 
   applyPromo: async (couponCode) => {
+    if (isGuest()) return { success: false, message: 'Please log in to apply coupons' };
     try {
       const res = await cartApi.applyPromo(couponCode);
       if (!res.data.success) {
@@ -131,6 +139,19 @@ export const useCartStore = create((set, get) => ({
       set({ deliveryCouponCode: null, freeDelivery: false });
     } catch (e) { console.error(e); }
   },
+
+  // ── After login: push the guest's local items, then load the merged cart ─
+  mergeGuestCart: async () => {
+    const guestItems = get().items;
+    for (const i of guestItems) {
+      try { await cartApi.addItem(i.productId, i.quantity); }
+      catch (e) { console.error('Guest cart merge error:', e); }
+    }
+    await get().loadFromBackend();
+  },
+
+  // Forget the cart on logout so the next visitor starts empty
+  resetLocal: () => set({ cartId: null, items: [], couponCode: null, discount: 0, deliveryCouponCode: null, freeDelivery: false }),
 
   // ── Load from backend (called on login / page refresh) ───────────────
   loadFromBackend: async () => {

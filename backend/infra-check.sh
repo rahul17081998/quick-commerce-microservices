@@ -2,54 +2,49 @@
 # ─────────────────────────────────────────────────────────────────
 # infra-check.sh — Infrastructure Connectivity Tester
 #
-# Tests:
-#   1. MongoDB Atlas  — insert doc, read, verify, delete
-#   2. Redis          — set key, get, verify, delete
-#   3. Kafka          — produce to connectivity.test topic, consume & verify
-#   4. Cloudinary CDN — ping cloud name, verify API credentials, upload/verify/delete test image
+# Tests (all four sections run IN PARALLEL, results printed in order):
+#   1. MongoDB Atlas  — insert doc, read, count, delete, drop test db
+#   2. Redis          — ping, set, get, ttl, delete, verify deleted
+#   3. Kafka          — create topic, produce, consume THAT message & verify
+#   4. Cloudinary CDN — verify API credentials, upload/serve/delete test image
 #
-# Usage:  cd backend && ./infra-check.sh
+# Each section uses a single connection (one mongosh / one redis-cli
+# session), so a check costs one TLS handshake instead of one per step.
+# On failure the real error (e.g. DNS "not found") is logged.
+#
+# Usage:  cd backend && ./infra-check.sh <dev|prod>
+#         (start.sh runs it automatically before starting services)
+# Logging: central logger in logger.sh
 # ─────────────────────────────────────────────────────────────────
 
 set +e  # Don't exit on errors — we report failures ourselves
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-PASS="✅ PASS"
-FAIL="❌ FAIL"
-TOTAL_PASS=0
-TOTAL_FAIL=0
 
-# ── Colors ───────────────────────────────────────────────────────
-GREEN='\033[0;32m'
-RED='\033[0;31m'
-YELLOW='\033[1;33m'
-BLUE='\033[0;34m'
-NC='\033[0m' # No Color
+# Central logger (log_info / log_warn / log_error ...)
+LOG_APP="check"; . "$SCRIPT_DIR/logger.sh"
+
+# ── Require deployment profile (dev|prod) — no default ───────────
+# Accepts the profile as $1, or inherits an exported PROFILE from start.sh
+PROFILE="${1:-$PROFILE}"
+require_profile "$(basename "$0")" "$PROFILE"
+export PROFILE
 
 # ── Load .env (profile-aware) ────────────────────────────────────
-# Honour the same profile as start-backend.sh
-PROFILE="${PROFILE:-dev}"
 ENV_FILE="$SCRIPT_DIR/.env.$PROFILE"
+[ -f "$ENV_FILE" ] || ENV_FILE="$SCRIPT_DIR/.env"   # fallback
 if [ ! -f "$ENV_FILE" ]; then
-  ENV_FILE="$SCRIPT_DIR/.env"   # fallback
-fi
-if [ ! -f "$ENV_FILE" ]; then
-  echo -e "${RED}[ERROR]${NC} No env file found (tried .env.$PROFILE and .env)"
+  log_error "startup" "No env file found (tried .env.$PROFILE and .env)"
   exit 1
 fi
-echo -e "${BLUE}[INFO]${NC} Using env file: $ENV_FILE"
 
 # Read vars safely — handles special chars (&, ?, =) in values like MONGO_URI
 # Also strips surrounding quotes (single or double) added for shell safety
 _get_env() {
   local raw
   raw=$(grep "^${1}=" "$ENV_FILE" | head -1 | cut -d'=' -f2-)
-  # Strip surrounding double quotes
-  raw="${raw%\"}"
-  raw="${raw#\"}"
-  # Strip surrounding single quotes
-  raw="${raw%\'}"
-  raw="${raw#\'}"
+  raw="${raw%\"}"; raw="${raw#\"}"
+  raw="${raw%\'}"; raw="${raw#\'}"
   echo "$raw"
 }
 
@@ -57,18 +52,15 @@ MONGO_URI=$(_get_env "MONGO_URI")
 REDIS_HOST=$(_get_env "REDIS_HOST")
 REDIS_PORT=$(_get_env "REDIS_PORT")
 REDIS_PASSWORD=$(_get_env "REDIS_PASSWORD")
-KAFKA_BOOTSTRAP_SERVERS=$(_get_env "KAFKA_BOOTSTRAP_SERVERS")
 CLOUDINARY_CLOUD_NAME=$(_get_env "CLOUDINARY_CLOUD_NAME")
 CLOUDINARY_API_KEY=$(_get_env "CLOUDINARY_API_KEY")
 CLOUDINARY_API_SECRET=$(_get_env "CLOUDINARY_API_SECRET")
 
 REDIS_HOST="${REDIS_HOST:-localhost}"
 REDIS_PORT="${REDIS_PORT:-6379}"
-KAFKA_BOOTSTRAP_SERVERS="${KAFKA_BOOTSTRAP_SERVERS:-localhost:9092}"
 
-# ── Resolve mongosh binary ────────────────────────────────────────
-# mongosh may live outside PATH (e.g. ~/.mongodb/mongosh on macOS).
-# Check PATH first, then known fallback locations.
+# ── Resolve mongosh binary ───────────────────────────────────────
+# mongosh may live outside PATH — check PATH first, then known locations.
 if command -v mongosh >/dev/null 2>&1; then
   MONGOSH="$(command -v mongosh)"
 elif [ -x "/opt/homebrew/bin/mongosh" ]; then
@@ -79,335 +71,298 @@ else
   MONGOSH=""
 fi
 
-print_header() {
-  echo ""
-  echo -e "${BLUE}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
-  echo -e "${BLUE}  $1${NC}"
-  echo -e "${BLUE}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
-}
+# ── Per-section result files (sections run in parallel) ──────────
+WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/infra-check.XXXXXX")"
+trap 'rm -rf "$WORK_DIR"' EXIT
 
+# check <section> <name> <pass|fail> <detail>
+# Logs one result line and records PASS/FAIL in the section's result file.
 check() {
-  local name="$1"
-  local result="$2"   # "pass" or "fail"
-  local detail="$3"
-
-  if [ "$result" = "pass" ]; then
-    echo -e "  ${GREEN}${PASS}${NC}  $name  ${YELLOW}→ $detail${NC}"
-    TOTAL_PASS=$((TOTAL_PASS + 1))
+  log_check "$1" "$3" "$2 -> $4"   # green PASS / red FAIL (logger.sh)
+  if [ "$3" = "pass" ]; then
+    echo PASS >> "$WORK_DIR/$1.res"
   else
-    echo -e "  ${RED}${FAIL}${NC}  $name  ${RED}→ $detail${NC}"
-    TOTAL_FAIL=$((TOTAL_FAIL + 1))
+    echo FAIL >> "$WORK_DIR/$1.res"
   fi
 }
 
-# ─────────────────────────────────────────────────────────────────
-# 1. MONGODB
-# ─────────────────────────────────────────────────────────────────
-print_header "1. MongoDB Atlas Connectivity"
-
-if [ -z "$MONGOSH" ]; then
-  echo -e "  ${RED}[SKIP]${NC} mongosh not found — install it: brew install mongosh"
-  TOTAL_FAIL=$((TOTAL_FAIL + 4))
-else
-MONGO_TEST_DOC_ID="infra_check_$(date +%s)"
-MONGO_DB="connectivity_test_db"
-
-# Insert document
-MONGO_INSERT=$("$MONGOSH" "${MONGO_URI}" --quiet --eval "
-  db = db.getSiblingDB('${MONGO_DB}');
-  const result = db.connectivity_check.insertOne({
-    _id: '${MONGO_TEST_DOC_ID}',
-    service: 'blinkit-clone',
-    test: 'connectivity',
-    timestamp: new Date()
-  });
-  print(result.acknowledged ? 'ok' : 'fail');
-" 2>/dev/null | tail -1)
-
-if [ "$MONGO_INSERT" = "ok" ]; then
-  check "MongoDB INSERT document" "pass" "_id=${MONGO_TEST_DOC_ID}"
-else
-  check "MongoDB INSERT document" "fail" "insert returned: $MONGO_INSERT"
-fi
-
-# Read back document
-MONGO_READ=$("$MONGOSH" "${MONGO_URI}" --quiet --eval "
-  db = db.getSiblingDB('${MONGO_DB}');
-  const doc = db.connectivity_check.findOne({_id: '${MONGO_TEST_DOC_ID}'});
-  print(doc ? doc.test : 'not_found');
-" 2>/dev/null | tail -1)
-
-if [ "$MONGO_READ" = "connectivity" ]; then
-  check "MongoDB READ document" "pass" "field test='connectivity' verified"
-else
-  check "MongoDB READ document" "fail" "got: $MONGO_READ"
-fi
-
-# Count documents in collection
-MONGO_COUNT=$("$MONGOSH" "${MONGO_URI}" --quiet --eval "
-  db = db.getSiblingDB('${MONGO_DB}');
-  print(db.connectivity_check.countDocuments({_id: '${MONGO_TEST_DOC_ID}'}));
-" 2>/dev/null | tail -1)
-
-if [ "$MONGO_COUNT" = "1" ]; then
-  check "MongoDB COUNT verify" "pass" "count=1 as expected"
-else
-  check "MongoDB COUNT verify" "fail" "count=$MONGO_COUNT"
-fi
-
-# Delete document
-MONGO_DELETE=$("$MONGOSH" "${MONGO_URI}" --quiet --eval "
-  db = db.getSiblingDB('${MONGO_DB}');
-  const result = db.connectivity_check.deleteOne({_id: '${MONGO_TEST_DOC_ID}'});
-  print(result.deletedCount == 1 ? 'ok' : 'fail');
-" 2>/dev/null | tail -1)
-
-if [ "$MONGO_DELETE" = "ok" ]; then\
-  check "MongoDB DELETE document" "pass" "deleted successfully, collection clean"
-else
-  check "MongoDB DELETE document" "fail" "deleteOne returned: $MONGO_DELETE"
-fi
-
-# Drop test database
-"$MONGOSH" "${MONGO_URI}" --quiet --eval "db.getSiblingDB('${MONGO_DB}').dropDatabase();" 2>/dev/null
-check "MongoDB CLEANUP (drop test db)" "pass" "${MONGO_DB} dropped"
-fi
+# First non-empty line of an error message, trimmed — for readable failures
+first_error() { printf '%s\n' "$1" | grep -v '^[[:space:]]*$' | head -1 | cut -c1-160; }
 
 # ─────────────────────────────────────────────────────────────────
-# 2. REDIS
+# 1. MONGODB — one mongosh session runs every step
 # ─────────────────────────────────────────────────────────────────
-print_header "2. Redis Connectivity"
-
-REDIS_PASS="${REDIS_PASSWORD:-}"
-REDIS_KEY="infra:check:$(date +%s)"
-REDIS_VALUE="blinkit-connectivity-ok"
-
-REDIS_ARGS="-h ${REDIS_HOST} -p ${REDIS_PORT}"
-if [ -n "$REDIS_PASS" ]; then
-  REDIS_ARGS="${REDIS_ARGS} -a ${REDIS_PASS}"
-fi
-# Upstash and other cloud Redis require TLS — detect by non-localhost host
-if [ "${REDIS_HOST}" != "localhost" ] && [ "${REDIS_HOST}" != "127.0.0.1" ]; then
-  REDIS_ARGS="${REDIS_ARGS} --tls"
-fi
-
-# PING
-PING_RESULT=$(redis-cli ${REDIS_ARGS} PING 2>/dev/null)
-if [ "$PING_RESULT" = "PONG" ]; then
-  check "Redis PING" "pass" "PONG received"
-else
-  check "Redis PING" "fail" "got: $PING_RESULT"
-fi
-
-# SET
-SET_RESULT=$(redis-cli ${REDIS_ARGS} SET "${REDIS_KEY}" "${REDIS_VALUE}" EX 60 2>/dev/null)
-if [ "$SET_RESULT" = "OK" ]; then
-  check "Redis SET key" "pass" "key=${REDIS_KEY}"
-else
-  check "Redis SET key" "fail" "got: $SET_RESULT"
-fi
-
-# GET and verify
-GET_RESULT=$(redis-cli ${REDIS_ARGS} GET "${REDIS_KEY}" 2>/dev/null)
-if [ "$GET_RESULT" = "$REDIS_VALUE" ]; then
-  check "Redis GET and VERIFY" "pass" "value='${REDIS_VALUE}' matched"
-else
-  check "Redis GET and VERIFY" "fail" "expected='${REDIS_VALUE}', got='${GET_RESULT}'"
-fi
-
-# TTL check
-TTL_RESULT=$(redis-cli ${REDIS_ARGS} TTL "${REDIS_KEY}" 2>/dev/null)
-if [ "$TTL_RESULT" -gt 0 ] 2>/dev/null; then
-  check "Redis TTL verify" "pass" "TTL=${TTL_RESULT}s (set to 60s)"
-else
-  check "Redis TTL verify" "fail" "TTL=$TTL_RESULT"
-fi
-
-# DEL
-DEL_RESULT=$(redis-cli ${REDIS_ARGS} DEL "${REDIS_KEY}" 2>/dev/null)
-if [ "$DEL_RESULT" = "1" ]; then
-  check "Redis DELETE key" "pass" "deleted, key no longer exists"
-else
-  check "Redis DELETE key" "fail" "deleted count: $DEL_RESULT"
-fi
-
-# Verify deletion
-VERIFY_DEL=$(redis-cli ${REDIS_ARGS} EXISTS "${REDIS_KEY}" 2>/dev/null)
-if [ "$VERIFY_DEL" = "0" ]; then
-  check "Redis verify key deleted" "pass" "EXISTS=0 confirmed"
-else
-  check "Redis verify key deleted" "fail" "EXISTS=$VERIFY_DEL (still exists!)"
-fi
-
-# ─────────────────────────────────────────────────────────────────
-# 3. KAFKA
-# ─────────────────────────────────────────────────────────────────
-print_header "3. Kafka Connectivity"
-
-KAFKA_CONTAINER="blinkit-kafka"
-KAFKA_TEST_TOPIC="connectivity.test"
-KAFKA_TEST_MSG="blinkit-infra-check-$(date +%s)"
-
-# Check if kafka container is running (exact match via grep -x)
-KAFKA_RUNNING=$(docker ps --filter "name=${KAFKA_CONTAINER}" --filter "status=running" --format "{{.Names}}" 2>/dev/null | grep -x "${KAFKA_CONTAINER}")
-if [ "$KAFKA_RUNNING" != "$KAFKA_CONTAINER" ]; then
-  check "Kafka container running" "fail" "Container ${KAFKA_CONTAINER} not running — start infra first"
-  echo -e "  ${RED}Skipping remaining Kafka tests${NC}"
-else
-  check "Kafka container running" "pass" "${KAFKA_CONTAINER} is UP"
-
-  # Create test topic (ignore error if already exists)
-  docker exec ${KAFKA_CONTAINER} kafka-topics \
-    --bootstrap-server localhost:9092 \
-    --create \
-    --if-not-exists \
-    --topic ${KAFKA_TEST_TOPIC} \
-    --partitions 1 \
-    --replication-factor 1 2>/dev/null
-
-  TOPIC_EXISTS=$(docker exec ${KAFKA_CONTAINER} kafka-topics \
-    --bootstrap-server localhost:9092 \
-    --list 2>/dev/null | grep "^${KAFKA_TEST_TOPIC}$")
-
-  if [ "$TOPIC_EXISTS" = "$KAFKA_TEST_TOPIC" ]; then
-    check "Kafka CREATE topic '${KAFKA_TEST_TOPIC}'" "pass" "topic exists and is ready"
-  else
-    check "Kafka CREATE topic '${KAFKA_TEST_TOPIC}'" "fail" "topic not found after create"
+check_mongodb() {
+  local s="mongodb"
+  if [ -z "$MONGOSH" ]; then
+    log_error "$s" "mongosh not found; install it: brew install mongosh"
+    for t in INSERT READ COUNT DELETE; do check "$s" "MongoDB $t" fail "mongosh missing"; done
+    return
   fi
 
-  # Produce a message
-  echo "${KAFKA_TEST_MSG}" | docker exec -i ${KAFKA_CONTAINER} kafka-console-producer \
-    --bootstrap-server localhost:9092 \
-    --topic ${KAFKA_TEST_TOPIC} 2>/dev/null
+  # $$ (PID) keeps concurrent runs apart: same-second runs used to collide on
+  # _id, and one run dropped the shared test db while the other was using it.
+  local id="infra_check_$(date +%s)_$$" dbname="connectivity_test_db_$$" out
+  # Prints one "step=value" line per step; any connection error goes to stderr
+  out=$("$MONGOSH" "$MONGO_URI" --quiet --eval "
+    const d = db.getSiblingDB('${dbname}');
+    const ins = d.connectivity_check.insertOne({ _id: '${id}', service: 'blinkit-clone', test: 'connectivity', timestamp: new Date() });
+    print('insert=' + (ins.acknowledged ? 'ok' : 'fail'));
+    const doc = d.connectivity_check.findOne({ _id: '${id}' });
+    print('read=' + (doc ? doc.test : 'not_found'));
+    print('count=' + d.connectivity_check.countDocuments({ _id: '${id}' }));
+    const del = d.connectivity_check.deleteOne({ _id: '${id}' });
+    print('delete=' + (del.deletedCount == 1 ? 'ok' : 'fail'));
+    print('drop=' + (d.dropDatabase().ok == 1 ? 'ok' : 'fail'));
+  " 2>&1)
 
-  check "Kafka PRODUCE message" "pass" "message='${KAFKA_TEST_MSG}'"
+  val() { printf '%s\n' "$out" | grep "^$1=" | tail -1 | cut -d= -f2-; }
+  local err=""
+  [ -z "$(val insert)" ] && err="$(first_error "$out")"
 
-  # Consume the message (read from beginning, timeout after 8 seconds)
-  CONSUMED=$(docker exec ${KAFKA_CONTAINER} kafka-console-consumer \
-    --bootstrap-server localhost:9092 \
-    --topic ${KAFKA_TEST_TOPIC} \
-    --from-beginning \
-    --max-messages 1 \
-    --timeout-ms 8000 2>/dev/null | grep -v "^$" | tail -1)
+  [ "$(val insert)" = "ok" ]           && check "$s" "MongoDB INSERT document" pass "_id=${id}" \
+                                       || check "$s" "MongoDB INSERT document" fail "${err:-insert returned: $(val insert)}"
+  [ "$(val read)" = "connectivity" ]   && check "$s" "MongoDB READ document" pass "field test='connectivity' verified" \
+                                       || check "$s" "MongoDB READ document" fail "got: $(val read)"
+  [ "$(val count)" = "1" ]             && check "$s" "MongoDB COUNT verify" pass "count=1 as expected" \
+                                       || check "$s" "MongoDB COUNT verify" fail "count=$(val count)"
+  [ "$(val delete)" = "ok" ]           && check "$s" "MongoDB DELETE document" pass "deleted, collection clean" \
+                                       || check "$s" "MongoDB DELETE document" fail "deleteOne returned: $(val delete)"
+  [ "$(val drop)" = "ok" ]             && check "$s" "MongoDB CLEANUP (drop test db)" pass "${dbname} dropped" \
+                                       || check "$s" "MongoDB CLEANUP (drop test db)" fail "dropDatabase returned: $(val drop)"
+}
 
-  if echo "$CONSUMED" | grep -q "blinkit-infra-check"; then
-    check "Kafka CONSUME and VERIFY" "pass" "consumed: '${CONSUMED}'"
-  else
-    check "Kafka CONSUME and VERIFY" "fail" "consumed: '${CONSUMED}' (no match)"
+# ─────────────────────────────────────────────────────────────────
+# 2. REDIS — one redis-cli session, commands piped in order
+# ─────────────────────────────────────────────────────────────────
+check_redis() {
+  local s="redis"
+  local key="infra:check:$(date +%s):$$" value="blinkit-connectivity-ok"
+  local args="-h ${REDIS_HOST} -p ${REDIS_PORT}"
+  # Upstash and other cloud Redis require TLS — detect by non-localhost host
+  if [ "$REDIS_HOST" != "localhost" ] && [ "$REDIS_HOST" != "127.0.0.1" ]; then
+    args="$args --tls"
   fi
 
-  # List all active Kafka topics (excluding internal __consumer_offsets etc.)
-  ALL_TOPICS=$(docker exec ${KAFKA_CONTAINER} kafka-topics \
-    --bootstrap-server localhost:9092 \
-    --list 2>/dev/null | grep -v "^__" | sort)
+  # One reply line per command, in order. Password via env var
+  # (not -a) so it never shows up in `ps` output or warnings.
+  local out
+  out=$(printf 'PING\nSET %s %s EX 60\nGET %s\nTTL %s\nDEL %s\nEXISTS %s\n' \
+          "$key" "$value" "$key" "$key" "$key" "$key" \
+        | REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli $args 2>&1)
 
-  echo ""
-  echo -e "  ${YELLOW}Active Kafka topics:${NC}"
-  while IFS= read -r topic; do
-    [ -n "$topic" ] && echo "    • $topic"
-  done <<< "$ALL_TOPICS"
-fi
+  line() { printf '%s\n' "$out" | sed -n "${1}p"; }
+  local err=""
+  [ "$(line 1)" != "PONG" ] && err="$(first_error "$out")"
+
+  [ "$(line 1)" = "PONG" ]   && check "$s" "Redis PING" pass "PONG received (${REDIS_HOST})" \
+                             || check "$s" "Redis PING" fail "${err:-no reply}"
+  [ "$(line 2)" = "OK" ]     && check "$s" "Redis SET key" pass "key=${key}" \
+                             || check "$s" "Redis SET key" fail "got: $(line 2)"
+  [ "$(line 3)" = "$value" ] && check "$s" "Redis GET and VERIFY" pass "value matched" \
+                             || check "$s" "Redis GET and VERIFY" fail "expected='${value}', got='$(line 3)'"
+  [ "$(line 4)" -gt 0 ] 2>/dev/null \
+                             && check "$s" "Redis TTL verify" pass "TTL=$(line 4)s (set to 60s)" \
+                             || check "$s" "Redis TTL verify" fail "TTL=$(line 4)"
+  [ "$(line 5)" = "1" ]      && check "$s" "Redis DELETE key" pass "deleted" \
+                             || check "$s" "Redis DELETE key" fail "deleted count: $(line 5)"
+  [ "$(line 6)" = "0" ]      && check "$s" "Redis verify key deleted" pass "EXISTS=0 confirmed" \
+                             || check "$s" "Redis verify key deleted" fail "EXISTS=$(line 6)"
+}
+
+# ─────────────────────────────────────────────────────────────────
+# 3. KAFKA — produce a unique message, consume from ITS offset
+# ─────────────────────────────────────────────────────────────────
+check_kafka() {
+  local s="kafka" c="blinkit-kafka" topic="connectivity.test"
+  local msg="blinkit-infra-check-$(date +%s)-$$"
+
+  if ! is_running "$c"; then
+    check "$s" "Kafka container running" fail "${c} not running; start infra first"
+    log_error "$s" "Skipping remaining Kafka tests"
+    return
+  fi
+  check "$s" "Kafka container running" pass "${c} is UP"
+
+  # Each Kafka CLI call starts a JVM inside the container (slow under load),
+  # so keep them to a minimum: one --list serves both the topic check and
+  # the "Active topics" line; --create only runs when the topic is missing.
+  local topics cerr
+  topics=$(docker exec "$c" kafka-topics --bootstrap-server localhost:9092 --list 2>/dev/null)
+  if printf '%s\n' "$topics" | grep -qx "$topic"; then
+    check "$s" "Kafka topic '${topic}'" pass "topic exists and is ready"
+  elif cerr=$(docker exec "$c" kafka-topics --bootstrap-server localhost:9092 --create --if-not-exists \
+                --topic "$topic" --partitions 1 --replication-factor 1 2>&1); then
+    # (create prints a harmless topic-naming warning — not shown)
+    check "$s" "Kafka topic '${topic}'" pass "topic created"
+    topics=$(printf '%s\n%s\n' "$topics" "$topic")
+  else
+    check "$s" "Kafka topic '${topic}'" fail "$(first_error "$(printf '%s\n' "$cerr" | grep -v 'limitations in metric names')")"
+    return
+  fi
+
+  # Remember the end offset BEFORE producing: our message lands exactly there.
+  # (The old check read from the beginning and matched a stale message.)
+  local offset
+  offset=$(docker exec "$c" kafka-get-offsets --bootstrap-server localhost:9092 --topic "$topic" 2>/dev/null \
+           | awk -F: '$2 == "0" { print $3 }')
+  offset="${offset:-0}"
+
+  local perr
+  if perr=$(printf '%s\n' "$msg" | docker exec -i "$c" kafka-console-producer \
+              --bootstrap-server localhost:9092 --topic "$topic" 2>&1); then
+    check "$s" "Kafka PRODUCE message" pass "message='${msg}' at offset ${offset}"
+  else
+    check "$s" "Kafka PRODUCE message" fail "$(first_error "$perr")"
+  fi
+
+  # Our message is normally AT $offset, but another check running at the same
+  # time (two start.sh runs) may have written there first and pushed ours to a
+  # later offset. So read one message per offset, from $offset on, until ours
+  # turns up. Each read returns as soon as its message arrives; the loop only
+  # goes past the first read when runs overlap.
+  local consumed="" read_offset="$offset" tries=0
+  while [ "$tries" -lt 5 ]; do
+    consumed=$(docker exec "$c" kafka-console-consumer --bootstrap-server localhost:9092 \
+                 --topic "$topic" --partition 0 --offset "$read_offset" \
+                 --max-messages 1 --timeout-ms 10000 2>/dev/null | grep -v '^$' | tail -1)
+    [ "$consumed" = "$msg" ] && break
+    [ -z "$consumed" ] && break            # nothing at this offset → ours never landed
+    read_offset=$((read_offset + 1)); tries=$((tries + 1))
+  done
+  if [ "$consumed" = "$msg" ]; then
+    if [ "$read_offset" = "$offset" ]; then
+      check "$s" "Kafka CONSUME and VERIFY" pass "consumed the message just produced"
+    else
+      check "$s" "Kafka CONSUME and VERIFY" pass "consumed the message just produced (at offset ${read_offset}; another check wrote first)"
+    fi
+  else
+    check "$s" "Kafka CONSUME and VERIFY" fail "expected '${msg}', got '${consumed}'"
+  fi
+
+  topics=$(printf '%s\n' "$topics" | grep -v '^__' | grep -v '^$' | sort -u | paste -sd, - | sed 's/,/, /g')
+  log_info "$s" "Active topics: ${topics:-none}"
+}
 
 # ─────────────────────────────────────────────────────────────────
 # 4. CLOUDINARY CDN
 # ─────────────────────────────────────────────────────────────────
-print_header "4. Cloudinary CDN Connectivity"
+check_cloudinary() {
+  local s="cloudinary"
+  if [ -z "$CLOUDINARY_CLOUD_NAME" ] || [ -z "$CLOUDINARY_API_KEY" ] || [ -z "$CLOUDINARY_API_SECRET" ]; then
+    log_warn "$s" "Cloudinary credentials missing in .env; skipping Cloudinary checks"
+    return
+  fi
 
-if [ -z "$CLOUDINARY_CLOUD_NAME" ] || [ -z "$CLOUDINARY_API_KEY" ] || [ -z "$CLOUDINARY_API_SECRET" ]; then
-  echo -e "  ${RED}[SKIP]${NC} Cloudinary credentials missing in .env — skipping all Cloudinary checks"
-else
-  # Usage — verifies cloud name + API key + secret are all correct (Basic auth: api_key:api_secret)
-  USAGE_HTTP=$(curl -s -o /dev/null -w "%{http_code}" --max-time 30 \
+  # Usage endpoint — verifies cloud name + API key + secret (Basic auth)
+  local http
+  http=$(curl -s -o /dev/null -w "%{http_code}" --max-time 30 \
     -u "${CLOUDINARY_API_KEY}:${CLOUDINARY_API_SECRET}" \
     "https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/usage" 2>/dev/null)
-  if [ "$USAGE_HTTP" = "200" ]; then
-    check "Cloudinary API credentials valid" "pass" "API key + secret accepted by Cloudinary"
-  elif [ "$USAGE_HTTP" = "401" ]; then
-    check "Cloudinary API credentials valid" "fail" "HTTP 401 — wrong API key or secret, check .env"
-  else
-    check "Cloudinary API credentials valid" "fail" "HTTP ${USAGE_HTTP} — unexpected response"
+  case "$http" in
+    200) check "$s" "Cloudinary API credentials valid" pass "API key + secret accepted" ;;
+    401) check "$s" "Cloudinary API credentials valid" fail "HTTP 401, wrong API key or secret in .env" ;;
+    *)   check "$s" "Cloudinary API credentials valid" fail "HTTP ${http:-000}, unexpected response (network?)" ;;
+  esac
+
+  # Upload test image → verify CDN URL is reachable → delete it
+  local img="${SCRIPT_DIR}/../resource/test_image.png"
+  if [ ! -f "$img" ]; then
+    check "$s" "Cloudinary image upload" fail "test file not found: resource/test_image.png"
+    return
   fi
 
-  # Upload test image → verify CDN URL is reachable → delete from Cloudinary
-  TEST_IMAGE="${SCRIPT_DIR}/../resource/test_image.png"
-  if [ ! -f "$TEST_IMAGE" ]; then
-    check "Cloudinary image upload" "fail" "test file not found: resource/test_image.png"
-  else
-    # Generate a unique public_id so parallel runs don't collide
-    UPLOAD_TS=$(date +%s)
-    UPLOAD_PUBLIC_ID="blinkit/infra_check/connectivity_test_${UPLOAD_TS}"
+  # Unique public_id so parallel runs don't collide
+  local ts pid sig resp url
+  ts=$(date +%s)
+  pid="blinkit/infra_check/connectivity_test_${ts}_$$"
+  # Sign: SHA1 of "public_id=<id>&timestamp=<ts><api_secret>"
+  sig=$(printf '%s' "public_id=${pid}&timestamp=${ts}${CLOUDINARY_API_SECRET}" | openssl dgst -sha1 -hex | awk '{print $NF}')
+  resp=$(curl -s --max-time 15 -F "file=@${img}" -F "public_id=${pid}" -F "api_key=${CLOUDINARY_API_KEY}" \
+    -F "timestamp=${ts}" -F "signature=${sig}" \
+    "https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/image/upload" 2>/dev/null)
+  url=$(printf '%s' "$resp" | grep -o '"secure_url":"[^"]*"' | cut -d'"' -f4)
 
-    # Sign: SHA1 of "public_id=<id>&timestamp=<ts><api_secret>"
-    # Use printf to avoid echo -n portability issues in sh vs bash
-    UPLOAD_SIG=$(printf '%s' "public_id=${UPLOAD_PUBLIC_ID}&timestamp=${UPLOAD_TS}${CLOUDINARY_API_SECRET}" \
-      | openssl dgst -sha1 -hex | awk '{print $NF}')
+  if [ -z "$url" ]; then
+    local e
+    e=$(printf '%s' "$resp" | grep -o '"message":"[^"]*"' | cut -d'"' -f4)
+    check "$s" "Cloudinary image upload" fail "${e:-no secure_url returned, check API credentials}"
+    return
+  fi
+  check "$s" "Cloudinary image upload" pass "public_id=${pid}"
 
-    UPLOAD_RESPONSE=$(curl -s --max-time 15 \
-      -F "file=@${TEST_IMAGE}" \
-      -F "public_id=${UPLOAD_PUBLIC_ID}" \
-      -F "api_key=${CLOUDINARY_API_KEY}" \
-      -F "timestamp=${UPLOAD_TS}" \
-      -F "signature=${UPLOAD_SIG}" \
-      "https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/image/upload" 2>/dev/null)
+  local cdn
+  cdn=$(curl -s -o /dev/null -w "%{http_code}" --max-time 10 "$url" 2>/dev/null)
+  [ "$cdn" = "200" ] && check "$s" "Cloudinary CDN delivery" pass "image served from CDN edge" \
+                     || check "$s" "Cloudinary CDN delivery" fail "HTTP ${cdn}, uploaded but CDN not serving it"
 
-    UPLOADED_URL=$(echo "$UPLOAD_RESPONSE" | grep -o '"secure_url":"[^"]*"' | cut -d'"' -f4)
+  local dts dsig dres
+  dts=$(date +%s)
+  dsig=$(printf '%s' "public_id=${pid}&timestamp=${dts}${CLOUDINARY_API_SECRET}" | openssl dgst -sha1 -hex | awk '{print $NF}')
+  dres=$(curl -s --max-time 10 -X POST -F "public_id=${pid}" -F "api_key=${CLOUDINARY_API_KEY}" \
+    -F "timestamp=${dts}" -F "signature=${dsig}" \
+    "https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/image/destroy" 2>/dev/null \
+    | grep -o '"result":"[^"]*"' | cut -d'"' -f4)
+  [ "$dres" = "ok" ] && check "$s" "Cloudinary image cleanup" pass "test image deleted" \
+                     || check "$s" "Cloudinary image cleanup" fail "delete returned '${dres}'; manually remove ${pid}"
+}
 
-    if [ -n "$UPLOADED_URL" ]; then
-      check "Cloudinary image upload" "pass" "test_image.png uploaded → public_id=${UPLOAD_PUBLIC_ID}"
+# ─────────────────────────────────────────────────────────────────
+# RUN — all four sections in parallel; each section's lines are printed
+# as a block the moment that section finishes (no interleaving)
+# ─────────────────────────────────────────────────────────────────
+SECTIONS="mongodb redis kafka cloudinary"
+log_info "check" "Starting connectivity checks: mongodb, redis, kafka, cloudinary"
 
-      # Verify the CDN URL is actually reachable
-      CDN_HTTP=$(curl -s -o /dev/null -w "%{http_code}" --max-time 10 "$UPLOADED_URL" 2>/dev/null)
-      if [ "$CDN_HTTP" = "200" ]; then
-        check "Cloudinary CDN delivery" "pass" "uploaded image served successfully from CDN edge"
-      else
-        check "Cloudinary CDN delivery" "fail" "HTTP ${CDN_HTTP} — image uploaded but CDN not serving it"
-      fi
+# Count PASS/FAIL lines in a section's result file
+count_res() { _n=$(grep -c "$2" "$WORK_DIR/$1.res" 2>/dev/null || true); echo "${_n:-0}"; }
 
-      # Delete the uploaded test image (clean up)
-      TS=$(date +%s)
-      DEL_SIG=$(printf '%s' "public_id=${UPLOAD_PUBLIC_ID}&timestamp=${TS}${CLOUDINARY_API_SECRET}" | openssl dgst -sha1 -hex | awk '{print $NF}')
-      DELETE_RESPONSE=$(curl -s --max-time 10 \
-        -X POST \
-        -F "public_id=${UPLOAD_PUBLIC_ID}" \
-        -F "api_key=${CLOUDINARY_API_KEY}" \
-        -F "timestamp=${TS}" \
-        -F "signature=${DEL_SIG}" \
-        "https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/image/destroy" 2>/dev/null)
-
-      DEL_RESULT=$(echo "$DELETE_RESPONSE" | grep -o '"result":"[^"]*"' | cut -d'"' -f4)
-      if [ "$DEL_RESULT" = "ok" ]; then
-        check "Cloudinary image cleanup" "pass" "test image deleted from Cloudinary storage"
-      else
-        check "Cloudinary image cleanup" "fail" "delete returned '${DEL_RESULT}' — manually remove ${UPLOAD_PUBLIC_ID}"
-      fi
+for sec in $SECTIONS; do
+  (
+    t0=$(date +%s)
+    "check_${sec}"
+    p=$(count_res "$sec" PASS); f=$(count_res "$sec" FAIL)
+    if [ "$f" -eq 0 ]; then
+      log_success "$sec" "${p}/$((p + f)) passed in $(elapsed_since "$t0")s"
     else
-      UPLOAD_ERROR=$(echo "$UPLOAD_RESPONSE" | grep -o '"message":"[^"]*"' | cut -d'"' -f4)
-      check "Cloudinary image upload" "fail" "${UPLOAD_ERROR:-no secure_url returned — check API credentials}"
+      log_error "$sec" "${f}/$((p + f)) failed in $(elapsed_since "$t0")s"
     fi
+    touch "$WORK_DIR/${sec}.done"   # signals the printer below
+  ) > "$WORK_DIR/${sec}.log" 2>&1 &
+done
+
+# Print finished sections as they complete; heartbeat every 10s otherwise
+pending="$SECTIONS"; last_beat=$(date +%s)
+while [ -n "$pending" ]; do
+  still=""
+  for sec in $pending; do
+    if [ -f "$WORK_DIR/${sec}.done" ]; then
+      cat "$WORK_DIR/${sec}.log"
+    else
+      still="$still $sec"
+    fi
+  done
+  pending="${still# }"
+  [ -z "$pending" ] && break
+  if [ $(( $(date +%s) - last_beat )) -ge 10 ]; then
+    log_info "check" "Waiting for ${pending} ($(elapsed_since "$START_TS")s)"
+    last_beat=$(date +%s)
   fi
-fi
+  sleep 0.5
+done
+wait
 
-# ─────────────────────────────────────────────────────────────────
-# SUMMARY
-# ─────────────────────────────────────────────────────────────────
-print_header "Summary"
-echo ""
+TOTAL_PASS=0; TOTAL_FAIL=0
+for sec in $SECTIONS; do
+  TOTAL_PASS=$((TOTAL_PASS + $(count_res "$sec" PASS)))
+  TOTAL_FAIL=$((TOTAL_FAIL + $(count_res "$sec" FAIL)))
+done
+
 TOTAL=$((TOTAL_PASS + TOTAL_FAIL))
-echo -e "  Total tests : ${TOTAL}"
-echo -e "  ${GREEN}Passed      : ${TOTAL_PASS}${NC}"
-if [ $TOTAL_FAIL -gt 0 ]; then
-  echo -e "  ${RED}Failed      : ${TOTAL_FAIL}${NC}"
-else
-  echo -e "  Failed      : 0"
-fi
-echo ""
-
-if [ $TOTAL_FAIL -eq 0 ]; then
-  echo -e "  ${GREEN}🎉 All infrastructure checks passed — system is ready!${NC}"
-  echo ""
+if [ "$TOTAL_FAIL" -eq 0 ]; then
+  log_success "summary" "All ${TOTAL} checks passed in $(elapsed_since "$START_TS")s"
   exit 0
 else
-  echo -e "  ${RED}⚠️  Some checks failed. Fix the issues above before starting services.${NC}"
-  echo ""
+  log_error "summary" "${TOTAL_FAIL}/${TOTAL} checks failed in $(elapsed_since "$START_TS")s"
   exit 1
 fi
