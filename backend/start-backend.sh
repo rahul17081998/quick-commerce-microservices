@@ -1,10 +1,10 @@
 #!/bin/bash
 # ─────────────────────────────────────────────────────────────────
 # start-backend.sh — Start all Spring Boot microservices
-# Usage:  ./start-backend.sh           → defaults to dev
-#         ./start-backend.sh dev       → loads .env.dev, profile=dev
+# Usage:  ./start-backend.sh dev       → loads .env.dev, profile=dev
 #         ./start-backend.sh prod      → loads .env.prod, profile=prod
-# Stop:   ./stop-backend.sh
+# Profile is REQUIRED — running with no/invalid profile errors out.
+# Stop:   ./stop-backend.sh <dev|prod>
 # ─────────────────────────────────────────────────────────────────
 
 set -e
@@ -14,10 +14,18 @@ LOG_DIR="$SCRIPT_DIR/logs"
 JAR_DIR="$SCRIPT_DIR"
 PID_FILE="$SCRIPT_DIR/.pids"
 
-# ── Resolve profile ──────────────────────────────────────────────
-PROFILE="${1:-dev}"
-if [[ "$PROFILE" != "dev" && "$PROFILE" != "prod" ]]; then
-  echo "[ERROR] Unknown profile: '$PROFILE'. Use 'dev' or 'prod'."
+# ── Require deployment profile (dev|prod) — no default ───────────
+PROFILE="$1"
+if [ "$PROFILE" != "dev" ] && [ "$PROFILE" != "prod" ]; then
+  SCRIPT_NAME="$(basename "$0")"
+  if [ -z "$PROFILE" ]; then
+    echo "[ERROR] Missing profile. You must specify the environment."
+  else
+    echo "[ERROR] Unknown profile: '$PROFILE'."
+  fi
+  echo "        Usage: bash $SCRIPT_NAME <dev|prod>"
+  echo "        e.g.:  bash $SCRIPT_NAME dev"
+  echo "               bash $SCRIPT_NAME prod"
   exit 1
 fi
 export PROFILE   # exported so infra-check.sh sees it
@@ -49,7 +57,7 @@ mkdir -p "$LOG_DIR"
 
 # ── Step 0a: Start Colima + Docker infra if not running ──────────
 if [ -f "$SCRIPT_DIR/start-infra.sh" ]; then
-  bash "$SCRIPT_DIR/start-infra.sh"
+  bash "$SCRIPT_DIR/start-infra.sh" "$PROFILE"
   if [ $? -ne 0 ]; then
     echo "[ERROR] Infrastructure startup failed. See details above."
     exit 1
@@ -63,7 +71,7 @@ echo ""
 echo "[INFO] Running infrastructure connectivity check..."
 echo "──────────────────────────────────────────────────"
 if [ -f "$SCRIPT_DIR/infra-check.sh" ]; then
-  bash "$SCRIPT_DIR/infra-check.sh"
+  bash "$SCRIPT_DIR/infra-check.sh" "$PROFILE"
   INFRA_EXIT=$?
   if [ $INFRA_EXIT -ne 0 ]; then
     echo ""
