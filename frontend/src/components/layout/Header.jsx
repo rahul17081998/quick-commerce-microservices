@@ -48,6 +48,7 @@ export default function Header() {
     } catch {}
     logout();
     clearProfile();
+    useCartStore.getState().resetLocal();
     toast.success('Logged out');
     navigate('/login');
   };

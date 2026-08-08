@@ -69,7 +69,9 @@ public class JwtAuthFilter implements GlobalFilter, Ordered {
             "/api/categories",
             "/api/coupons/active",
             "/api/reviews/product",
-            "/api/payments/methods"
+            "/api/payments/methods",
+            "/api/inventory",          // stock on product page (admin sub-paths check X-User-Role)
+            "/api/coupons/applicable"  // coupon suggestions in a guest's cart
     );
 
     @Override
@@ -80,7 +82,14 @@ public class JwtAuthFilter implements GlobalFilter, Ordered {
         // Step 1 — skip auth for public routes but still inject internal secret
         if (isPublicPath(path, exchange.getRequest().getMethod())) {
             ServerWebExchange publicExchange = exchange.mutate()
-                    .request(r -> r.header("X-Internal-Secret", internalSecret))
+                    .request(r -> r.header("X-Internal-Secret", internalSecret)
+                            // Guests have no identity: drop any client-sent identity
+                            // headers so nobody can pose as ADMIN on a public path.
+                            .headers(h -> {
+                                h.remove("X-User-Id");
+                                h.remove("X-User-Role");
+                                h.remove("X-User-Email");
+                            }))
                     .build();
             return chain.filter(publicExchange);
         }

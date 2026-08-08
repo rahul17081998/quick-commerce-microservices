@@ -2195,7 +2195,7 @@
           "refId": "A"
         }
       ],
-      "title": "CPU Usage — All Services",
+      "title": "CPU Usage \u2014 All Services",
       "type": "timeseries"
     },
     {
@@ -2288,7 +2288,7 @@
           "refId": "A"
         }
       ],
-      "title": "Total RAM Used — All Services (bytes)",
+      "title": "Total RAM Used \u2014 All Services (bytes)",
       "type": "timeseries"
     },
     {
@@ -2382,7 +2382,7 @@
           "refId": "A"
         }
       ],
-      "title": "HTTP Request Rate — All Services (req/sec)",
+      "title": "HTTP Request Rate \u2014 All Services (req/sec)",
       "type": "timeseries"
     },
     {
@@ -2475,7 +2475,7 @@
           "refId": "A"
         }
       ],
-      "title": "Heap Memory — All Services",
+      "title": "Heap Memory \u2014 All Services",
       "type": "timeseries"
     },
     {
@@ -2569,7 +2569,7 @@
           "refId": "A"
         }
       ],
-      "title": "Live Threads — All Services",
+      "title": "Live Threads \u2014 All Services",
       "type": "timeseries"
     },
     {
@@ -2667,7 +2667,7 @@
           "refId": "A"
         }
       ],
-      "title": "HTTP Avg Response Time — All Services (ms)",
+      "title": "HTTP Avg Response Time \u2014 All Services (ms)",
       "type": "timeseries"
     },
     {
@@ -2943,12 +2943,100 @@
       "type": "stat"
     },
     {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "RUNNING/FAILED state per infrastructure component over time",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "custom": {
+            "fillOpacity": 80,
+            "lineWidth": 0,
+            "spanNulls": false
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "1": {
+                  "color": "green",
+                  "index": 0,
+                  "text": "RUNNING"
+                },
+                "0": {
+                  "color": "red",
+                  "index": 1,
+                  "text": "FAILED"
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 93.2
+      },
+      "id": 409,
+      "options": {
+        "alignValue": "center",
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "mergeValues": true,
+        "rowHeight": 0.9,
+        "showValue": "never",
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      },
+      "pluginVersion": "10.4.2",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "blinkit_infra_status{component!=\"OVERALL\"}",
+          "legendFormat": "{{component}}",
+          "range": true,
+          "refId": "A"
+        }
+      ],
+      "title": "Infrastructure Status History (over time)",
+      "type": "state-timeline"
+    },
+    {
       "collapsed": false,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 93.2
+        "y": 101.2
       },
       "id": 75,
       "title": "MongoDB / Business Metrics",
@@ -2987,7 +3075,7 @@
         "h": 4,
         "w": 12,
         "x": 0,
-        "y": 94.2
+        "y": 102.2
       },
       "id": 21,
       "options": {
@@ -3105,7 +3193,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 94.2
+        "y": 102.2
       },
       "id": 15,
       "options": {
@@ -3201,7 +3289,7 @@
         "h": 4,
         "w": 12,
         "x": 0,
-        "y": 98.2
+        "y": 106.2
       },
       "id": 22,
       "options": {
@@ -3343,7 +3431,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 102.2
+        "y": 110.2
       },
       "id": 6,
       "options": {
@@ -3512,7 +3600,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 102.2
+        "y": 110.2
       },
       "id": 16,
       "options": {
@@ -3573,7 +3661,7 @@
         "h": 2,
         "w": 24,
         "x": 0,
-        "y": 110.2
+        "y": 118.2
       },
       "id": 29,
       "options": {
@@ -3882,7 +3970,7 @@
             "properties": [
               {
                 "id": "displayName",
-                "value": "Amount (₹)"
+                "value": "Amount (\u20b9)"
               },
               {
                 "id": "custom.width",
@@ -3961,7 +4049,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Amount (₹)"
+              "options": "Amount (\u20b9)"
             },
             "properties": [
               {
@@ -3975,7 +4063,7 @@
         "h": 10,
         "w": 24,
         "x": 0,
-        "y": 112.2
+        "y": 120.2
       },
       "id": 30,
       "options": {
@@ -4009,7 +4097,7 @@
           "refId": "A"
         }
       ],
-      "title": "Order Details — last 12 hours",
+      "title": "Order Details \u2014 last 12 hours",
       "transformations": [
         {
           "id": "labelsToFields",
@@ -4045,7 +4133,7 @@
               "payment_status": 3
             },
             "renameByName": {
-              "amount": "Amount (₹)",
+              "amount": "Amount (\u20b9)",
               "created_at": "Created At",
               "delivery_min": "Time (min)",
               "delivery_status": "Delivery Status",
@@ -4064,7 +4152,7 @@
         "h": 2,
         "w": 24,
         "x": 0,
-        "y": 122.2
+        "y": 130.2
       },
       "id": 40,
       "options": {
@@ -4073,7 +4161,7 @@
           "showLineNumbers": false,
           "showMiniMap": false
         },
-        "content": "## Product Inventory — Needs Attention (Unavailable / Low Stock / Out of Stock)",
+        "content": "## Product Inventory \u2014 Needs Attention (Unavailable / Low Stock / Out of Stock)",
         "justifyContent": "left",
         "mode": "markdown"
       },
@@ -4336,7 +4424,7 @@
         "h": 10,
         "w": 18,
         "x": 0,
-        "y": 124.2
+        "y": 132.2
       },
       "id": 41,
       "options": {
@@ -4370,7 +4458,7 @@
           "refId": "A"
         }
       ],
-      "title": "Product Inventory — Unavailable / Low Stock / Out of Stock",
+      "title": "Product Inventory \u2014 Unavailable / Low Stock / Out of Stock",
       "transformations": [
         {
           "id": "labelsToFields",
@@ -4426,7 +4514,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 134.2
+        "y": 142.2
       },
       "id": 80,
       "title": "Kafka Monitoring",
@@ -4460,7 +4548,7 @@
         "h": 4,
         "w": 8,
         "x": 0,
-        "y": 135.2
+        "y": 143.2
       },
       "id": 81,
       "options": {
@@ -4513,7 +4601,7 @@
         "h": 4,
         "w": 8,
         "x": 8,
-        "y": 135.2
+        "y": 143.2
       },
       "id": 82,
       "options": {
@@ -4566,7 +4654,7 @@
         "h": 4,
         "w": 8,
         "x": 16,
-        "y": 135.2
+        "y": 143.2
       },
       "id": 83,
       "options": {
@@ -4659,7 +4747,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 139.2
+        "y": 147.2
       },
       "id": 84,
       "options": {
@@ -4743,7 +4831,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 139.2
+        "y": 147.2
       },
       "id": 85,
       "options": {
@@ -4854,7 +4942,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 147.2
+        "y": 155.2
       },
       "id": 86,
       "options": {
@@ -4938,7 +5026,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 147.2
+        "y": 155.2
       },
       "id": 87,
       "options": {
@@ -4983,7 +5071,7 @@
   },
   "timepicker": {},
   "timezone": "browser",
-  "title": "Blinkit — Business & Infrastructure Metrics",
+  "title": "Blinkit \u2014 Business & Infrastructure Metrics",
   "uid": "blinkit-stage3-custom",
   "version": 13,
   "weekStart": ""

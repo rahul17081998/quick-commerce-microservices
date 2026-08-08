@@ -3,7 +3,15 @@
 # Service-specific overrides go in configs/{service-name}.yml
 # ─────────────────────────────────────────────────────────────────
 
+# Graceful shutdown: on SIGTERM, stop accepting new requests and let
+# in-flight ones finish (Spring Boot 3.3 default is "immediate").
+# stop.sh waits for this before it ever force-kills a service.
+server:
+  shutdown: graceful
+
 spring:
+  lifecycle:
+    timeout-per-shutdown-phase: 20s   # max wait for in-flight requests per phase
   data:
     redis:
       host: ${REDIS_HOST}

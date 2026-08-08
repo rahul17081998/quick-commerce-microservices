@@ -98,7 +98,7 @@ services:
   # ── MongoDB Exporter — Atlas connectivity health ───────────────────────────
   # Exports mongodb_up=1 (healthy) / 0 (unreachable). prometheus-rules.yml maps
   # this to blinkit_infra_status{component="MONGODB"}.
-  # MONGO_URI is sourced from the host shell (start-infra.sh exports it from .env.prod).
+  # MONGO_URI is sourced from the host shell (start.sh exports it from .env.prod).
   mongodb-exporter:
     image: percona/mongodb_exporter:0.40.0
     container_name: blinkit-mongodb-exporter
@@ -122,7 +122,7 @@ services:
   # Exports redis_up=1 (healthy) / 0 (unreachable). prometheus-rules.yml maps this
   # to blinkit_infra_status{component="REDIS"}.
   # Prod Redis is Upstash — TLS required, so REDIS_ADDR uses the rediss:// scheme.
-  # REDIS_HOST/PORT/PASSWORD are sourced from the host shell (start-infra.sh exports .env.prod).
+  # REDIS_HOST/PORT/PASSWORD are sourced from the host shell (start.sh exports .env.prod).
   redis-exporter:
     image: oliver006/redis_exporter:v1.59.0
     container_name: blinkit-redis-exporter
