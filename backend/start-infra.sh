@@ -8,6 +8,22 @@
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 
+# ── Require deployment profile (dev|prod) — no default ───────────
+PROFILE="$1"
+if [ "$PROFILE" != "dev" ] && [ "$PROFILE" != "prod" ]; then
+  SCRIPT_NAME="$(basename "$0")"
+  if [ -z "$PROFILE" ]; then
+    echo "[ERROR] Missing profile. You must specify the environment."
+  else
+    echo "[ERROR] Unknown profile: '$PROFILE'."
+  fi
+  echo "        Usage: bash $SCRIPT_NAME <dev|prod>"
+  echo "        e.g.:  bash $SCRIPT_NAME dev"
+  echo "               bash $SCRIPT_NAME prod"
+  exit 1
+fi
+export PROFILE   # consumed below and by any child scripts
+
 # ── Resolve docker compose command (plugin vs standalone) ─────────
 # Newer Docker Desktop installs 'docker compose' (plugin).
 # Homebrew installs 'docker-compose' (standalone).
@@ -103,7 +119,7 @@ echo "[INFRA] Checking Docker infra containers..."
 # Build compose command
 # prod: kafka-only (Redis = Upstash cloud, no local Redis needed)
 # dev:  full infra (Kafka + local Redis + UIs)
-COMPOSE_PROFILE="${PROFILE:-dev}"
+COMPOSE_PROFILE="$PROFILE"
 if [ "$COMPOSE_PROFILE" = "prod" ] && [ -f "$SCRIPT_DIR/docker-compose.kafka-prod.yml" ]; then
   COMPOSE_CMD="$DC -f $SCRIPT_DIR/docker-compose.kafka-prod.yml"
   echo "[INFRA] Prod mode: using kafka-only compose (Redis = Upstash)"
@@ -202,7 +218,7 @@ echo ""
 # new ID — monitoring containers must be recreated fresh or kafka-exporter
 # will show as DOWN in Prometheus/Grafana.
 # Select monitoring compose file: prod profile → prod compose, otherwise dev
-if [ "${PROFILE:-dev}" = "prod" ] && [ -f "$SCRIPT_DIR/docker-compose.monitoring.prod.yml" ]; then
+if [ "$PROFILE" = "prod" ] && [ -f "$SCRIPT_DIR/docker-compose.monitoring.prod.yml" ]; then
   MONITORING_COMPOSE="$SCRIPT_DIR/docker-compose.monitoring.prod.yml"
 elif [ -f "$SCRIPT_DIR/docker-compose.monitoring.yml" ]; then
   MONITORING_COMPOSE="$SCRIPT_DIR/docker-compose.monitoring.yml"
@@ -214,7 +230,7 @@ if [ -n "$MONITORING_COMPOSE" ]; then
   echo "[INFRA] Starting monitoring stack (Prometheus + Grafana + kafka-exporter)..."
 
   ENV_FILE=""
-  if [ "${PROFILE:-dev}" = "prod" ] && [ -f "$SCRIPT_DIR/.env.prod" ]; then
+  if [ "$PROFILE" = "prod" ] && [ -f "$SCRIPT_DIR/.env.prod" ]; then
     ENV_FILE="$SCRIPT_DIR/.env.prod"
   elif [ -f "$SCRIPT_DIR/.env.dev" ]; then
     ENV_FILE="$SCRIPT_DIR/.env.dev"

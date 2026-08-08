@@ -8,7 +8,7 @@
 #   3. Kafka          — produce to connectivity.test topic, consume & verify
 #   4. Cloudinary CDN — ping cloud name, verify API credentials, upload/verify/delete test image
 #
-# Usage:  cd backend && ./infra-check.sh
+# Usage:  cd backend && ./infra-check.sh <dev|prod>
 # ─────────────────────────────────────────────────────────────────
 
 set +e  # Don't exit on errors — we report failures ourselves
@@ -26,9 +26,24 @@ YELLOW='\033[1;33m'
 BLUE='\033[0;34m'
 NC='\033[0m' # No Color
 
+# ── Require deployment profile (dev|prod) — no default ───────────
+# Accepts the profile as $1, or inherits an exported PROFILE from start-backend.sh
+PROFILE="${1:-$PROFILE}"
+if [ "$PROFILE" != "dev" ] && [ "$PROFILE" != "prod" ]; then
+  SCRIPT_NAME="$(basename "$0")"
+  if [ -z "$PROFILE" ]; then
+    echo -e "${RED}[ERROR]${NC} Missing profile. You must specify the environment."
+  else
+    echo -e "${RED}[ERROR]${NC} Unknown profile: '$PROFILE'."
+  fi
+  echo "        Usage: bash $SCRIPT_NAME <dev|prod>"
+  echo "        e.g.:  bash $SCRIPT_NAME dev"
+  echo "               bash $SCRIPT_NAME prod"
+  exit 1
+fi
+export PROFILE
+
 # ── Load .env (profile-aware) ────────────────────────────────────
-# Honour the same profile as start-backend.sh
-PROFILE="${PROFILE:-dev}"
 ENV_FILE="$SCRIPT_DIR/.env.$PROFILE"
 if [ ! -f "$ENV_FILE" ]; then
   ENV_FILE="$SCRIPT_DIR/.env"   # fallback

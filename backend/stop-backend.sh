@@ -6,6 +6,23 @@
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PID_FILE="$SCRIPT_DIR/.pids"
 
+# ── Require deployment profile (dev|prod) — no default ───────────
+PROFILE="$1"
+if [ "$PROFILE" != "dev" ] && [ "$PROFILE" != "prod" ]; then
+  SCRIPT_NAME="$(basename "$0")"
+  if [ -z "$PROFILE" ]; then
+    echo "[ERROR] Missing profile. You must specify the environment."
+  else
+    echo "[ERROR] Unknown profile: '$PROFILE'."
+  fi
+  echo "        Usage: bash $SCRIPT_NAME <dev|prod>"
+  echo "        e.g.:  bash $SCRIPT_NAME dev"
+  echo "               bash $SCRIPT_NAME prod"
+  exit 1
+fi
+export PROFILE
+echo "[INFO] Stopping with profile: $PROFILE"
+
 # ── Helper: get PID of the process LISTENING on a port (macOS + Linux) ──────
 # Uses -sTCP:LISTEN to get only the listening process, not all connections.
 # This prevents the multi-PID bug where lsof returns the server + all clients

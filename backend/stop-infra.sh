@@ -6,6 +6,22 @@
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 
+# ── Require deployment profile (dev|prod) — no default ───────────
+PROFILE="$1"
+if [ "$PROFILE" != "dev" ] && [ "$PROFILE" != "prod" ]; then
+  SCRIPT_NAME="$(basename "$0")"
+  if [ -z "$PROFILE" ]; then
+    echo "[ERROR] Missing profile. You must specify the environment."
+  else
+    echo "[ERROR] Unknown profile: '$PROFILE'."
+  fi
+  echo "        Usage: bash $SCRIPT_NAME <dev|prod>"
+  echo "        e.g.:  bash $SCRIPT_NAME dev"
+  echo "               bash $SCRIPT_NAME prod"
+  exit 1
+fi
+export PROFILE
+
 # ── Resolve docker compose command (plugin vs standalone) ─────────
 if docker compose version >/dev/null 2>&1; then
   DC="docker compose"
@@ -18,7 +34,7 @@ fi
 # ── Step 1: Stop Spring Boot services ────────────────────────────
 echo ""
 echo "[STOP] Stopping Spring Boot services..."
-bash "$SCRIPT_DIR/stop-backend.sh"
+bash "$SCRIPT_DIR/stop-backend.sh" "$PROFILE"
 
 # ── Step 2: Stop Docker infra containers ─────────────────────────
 echo ""
