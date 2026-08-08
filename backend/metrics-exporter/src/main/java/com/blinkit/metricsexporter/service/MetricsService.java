@@ -1,9 +1,7 @@
 package com.blinkit.metricsexporter.service;
 
-import com.blinkit.metricsexporter.cache.InfraHealthCache;
 import com.blinkit.metricsexporter.cache.InventoryInfoCache;
 import com.blinkit.metricsexporter.cache.OrderInfoCache;
-import com.blinkit.metricsexporter.dto.InfraHealthPayload;
 import com.blinkit.metricsexporter.dto.InventoryInfoPayload;
 import com.blinkit.metricsexporter.dto.OrderInfoPayload;
 import com.mongodb.client.MongoClient;
@@ -26,7 +24,6 @@ public class MetricsService {
     private final MongoClient mongoClient;
     private final OrderInfoCache orderInfoCache;
     private final InventoryInfoCache inventoryInfoCache;
-    private final InfraHealthCache infraHealthCache;
 
     @Qualifier("businessMetricsRegistry")
     private final PrometheusMeterRegistry registry;
@@ -47,7 +44,6 @@ public class MetricsService {
         collectOrderInfoMetrics();
         collectInventoryMetrics();
         collectInventoryInfoMetrics();
-        collectInfraHealthMetrics();
 
         return registry.scrape();
     }
@@ -172,51 +168,6 @@ public class MetricsService {
         }
 
         log.debug("collectInventoryInfoMetrics — registered {} product gauges", products.size());
-    }
-
-    // ─────────────────────────────────────────────────────────────────────────
-    // Infrastructure Health Metrics  (read from InfraHealthCache, refreshed every 30min)
-    //
-    // Two metrics per component:
-    //   blinkit_infra_status       — 1=RUNNING, 0=FAILED  (for stat/alert panels)
-    //   blinkit_infra_response_ms  — response time of the last health check
-    //
-    // Info metric:
-    //   blinkit_infra_info         — value=1, tags: component, status, last_checked, error
-    //   → drives the Grafana table with color-coded status column
-    // ─────────────────────────────────────────────────────────────────────────
-
-    private void collectInfraHealthMetrics() {
-        Map<String, InfraHealthPayload> infra = infraHealthCache.snapshot();
-
-        for (InfraHealthPayload p : infra.values()) {
-            final double statusValue = "RUNNING".equals(p.getStatus()) ? 1.0 : 0.0;
-            final double responseMs  = p.getResponseTimeMs();
-
-            // Numeric gauge — used for stat panels and alerting rules
-            Gauge.builder("blinkit_infra_status", () -> statusValue)
-                    .description("Infrastructure component status: 1=RUNNING 0=FAILED")
-                    .tag("component", p.getComponent())
-                    .register(registry);
-
-            Gauge.builder("blinkit_infra_response_ms", () -> responseMs)
-                    .description("Last health check response time in milliseconds")
-                    .tag("component", p.getComponent())
-                    .register(registry);
-
-            // Info metric — drives the Grafana table (status, response time, last checked, next check, error)
-            Gauge.builder("blinkit_infra_info", () -> 1.0)
-                    .description("Infrastructure component health snapshot")
-                    .tag("component",      p.getComponent())
-                    .tag("status",         p.getStatus())
-                    .tag("response_ms",    String.valueOf(p.getResponseTimeMs()))
-                    .tag("last_checked",   p.getLastChecked())
-                    .tag("next_check",     p.getNextScheduled() != null ? p.getNextScheduled() : "-")
-                    .tag("error",          p.getErrorMessage())
-                    .register(registry);
-        }
-
-        log.debug("collectInfraHealthMetrics — {} components checked", infra.size());
     }
 
     // ─────────────────────────────────────────────────────────────────────────

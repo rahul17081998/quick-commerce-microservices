@@ -8,6 +8,7 @@ services:
       - "9090:9090"
     volumes:
       - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus-rules.yml:/etc/prometheus/prometheus-rules.yml:ro
       - prometheus_data:/prometheus
     command:
       - '--config.file=/etc/prometheus/prometheus.yml'
@@ -91,6 +92,64 @@ services:
       - '--path.sysfs=/host/sys'
       - '--path.rootfs=/rootfs'
       - '--collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)'
+    networks:
+      - monitoring
+
+  # ── MongoDB Exporter — Atlas connectivity health ───────────────────────────
+  # Exports mongodb_up=1 (healthy) / 0 (unreachable) plus Atlas connection metrics.
+  # Prometheus recording rules (prometheus-rules.yml) map this to blinkit_infra_status{component="MONGODB"}.
+  # mongodb-exporter only needs the monitoring network — MongoDB Atlas is a cloud endpoint (no Docker DNS needed).
+  mongodb-exporter:
+    image: percona/mongodb_exporter:0.40.0
+    container_name: blinkit-mongodb-exporter
+    restart: unless-stopped
+    ports:
+      - "9216:9216"
+    environment:
+      # MONGO_URI is sourced from the host shell (start-infra.sh exports it from .env.dev).
+      # percona/mongodb_exporter reads MONGODB_URI env var as its connection string.
+      - MONGODB_URI=${MONGO_URI}
+    command:
+      - "--web.listen-address=:9216"
+      # --no-mongodb.direct-connect required for MongoDB Atlas (mongodb+srv:// resolves to multiple hosts).
+      # Without this flag, the exporter tries directConnect=true which fails with SRV URIs.
+      # (Flag name is mongodb.direct-connect in percona/mongodb_exporter 0.40.0 — the bare
+      #  --no-direct-connect form is unrecognized and makes the exporter print usage and crash-loop.)
+      - "--no-mongodb.direct-connect"
+      # --compatible-mode emits the mongodb_up gauge that prometheus-rules.yml maps to
+      # blinkit_infra_status{component="MONGODB"}.
+      - "--compatible-mode"
+    networks:
+      - monitoring
+
+  # ── Redis Exporter — local Redis connectivity health ──────────────────────
+  # Exports redis_up=1 (healthy) / 0 (unreachable).
+  # Must join backend_blinkit-network so 'redis' hostname resolves (Redis runs in that network).
+  redis-exporter:
+    image: oliver006/redis_exporter:v1.59.0
+    container_name: blinkit-redis-exporter
+    restart: unless-stopped
+    ports:
+      - "9121:9121"
+    environment:
+      - REDIS_ADDR=redis://redis:6379
+      # REDIS_PASSWORD sourced from host shell (start-infra.sh exports it from .env.dev).
+      - REDIS_PASSWORD=${REDIS_PASSWORD}
+    networks:
+      - monitoring
+      - backend_blinkit-network           # must join infra network so 'redis' hostname resolves
+
+  # ── Blackbox Exporter — HTTP probe for Cloudinary CDN ────────────────────
+  # Probes external HTTP endpoints; Prometheus drives the target URLs via scrape config.
+  # probe_success=1 if the endpoint responded (even 401 = CDN is up).
+  blackbox-exporter:
+    image: prom/blackbox-exporter:v0.25.0
+    container_name: blinkit-blackbox-exporter
+    restart: unless-stopped
+    ports:
+      - "9115:9115"
+    volumes:
+      - ./blackbox.yml:/etc/blackbox_exporter/config.yml:ro
     networks:
       - monitoring
 

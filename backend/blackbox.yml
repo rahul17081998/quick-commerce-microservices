@@ -1,0 +1,16 @@
+# Blackbox Exporter — HTTP probe modules
+# Used to probe external HTTP endpoints (e.g., Cloudinary CDN) for availability.
+# probe_success=1 means the endpoint responded with an accepted HTTP status code.
+
+modules:
+  http_any_status:
+    prober: http
+    timeout: 10s
+    http:
+      valid_http_versions: ["HTTP/1.1", "HTTP/2.0"]
+      # Accept any common HTTP response code — even 401/403 means the service is reachable.
+      # Cloudinary ping endpoint returns 401 without credentials; that still means CDN is UP.
+      valid_status_codes: [200, 301, 302, 400, 401, 403, 404]
+      method: GET
+      no_follow_redirects: false
+      preferred_ip_protocol: ip4

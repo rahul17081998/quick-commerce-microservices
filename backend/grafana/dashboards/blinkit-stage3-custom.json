@@ -1857,7 +1857,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(up{job!~\"node-exporter|kafka-exporter\"}) by (job)",
+          "expr": "sum(up{job!~\"node-exporter|kafka-exporter|mongodb-exporter|redis-exporter|cloudinary-cdn\"}) by (job)",
           "format": "table",
           "instant": true,
           "legendFormat": "{{job}}",
@@ -1868,7 +1868,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(process_cpu_usage{job!~\"node-exporter|kafka-exporter\"}) by (job) * 100",
+          "expr": "sum(process_cpu_usage{job!~\"node-exporter|kafka-exporter|mongodb-exporter|redis-exporter|cloudinary-cdn\"}) by (job) * 100",
           "format": "table",
           "instant": true,
           "legendFormat": "{{job}}",
@@ -1879,7 +1879,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(jvm_memory_used_bytes{job!~\"node-exporter|kafka-exporter\"}) by (job) / 1048576",
+          "expr": "sum(jvm_memory_used_bytes{job!~\"node-exporter|kafka-exporter|mongodb-exporter|redis-exporter|cloudinary-cdn\"}) by (job) / 1048576",
           "format": "table",
           "instant": true,
           "legendFormat": "{{job}}",
@@ -1890,7 +1890,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(jvm_memory_used_bytes{job!~\"node-exporter|kafka-exporter\", area=\"heap\"}) by (job) / 1048576",
+          "expr": "sum(jvm_memory_used_bytes{job!~\"node-exporter|kafka-exporter|mongodb-exporter|redis-exporter|cloudinary-cdn\", area=\"heap\"}) by (job) / 1048576",
           "format": "table",
           "instant": true,
           "legendFormat": "{{job}}",
@@ -1901,7 +1901,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max(process_uptime_seconds{job!~\"node-exporter|kafka-exporter\"}) by (job)",
+          "expr": "max(process_uptime_seconds{job!~\"node-exporter|kafka-exporter|mongodb-exporter|redis-exporter|cloudinary-cdn\"}) by (job)",
           "format": "table",
           "instant": true,
           "legendFormat": "{{job}}",
@@ -1912,7 +1912,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max(jvm_threads_live_threads{job!~\"node-exporter|kafka-exporter\"}) by (job)",
+          "expr": "max(jvm_threads_live_threads{job!~\"node-exporter|kafka-exporter|mongodb-exporter|redis-exporter|cloudinary-cdn\"}) by (job)",
           "format": "table",
           "instant": true,
           "legendFormat": "{{job}}",
@@ -2014,7 +2014,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "count(up{job!=\"node-exporter\"} == 1)",
+          "expr": "count(up{job!~\"node-exporter|kafka-exporter|mongodb-exporter|redis-exporter|cloudinary-cdn\"} == 1) or vector(0)",
           "instant": true,
           "legendFormat": "Services",
           "refId": "A"
@@ -2082,7 +2082,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "count(up{job!=\"node-exporter\"} == 0) or vector(0)",
+          "expr": "count(up{job!~\"node-exporter|kafka-exporter|mongodb-exporter|redis-exporter|cloudinary-cdn\"} == 0) or vector(0)",
           "instant": true,
           "legendFormat": "Down",
           "refId": "A"
@@ -2708,7 +2708,19 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "status"
+              "options": "Component"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 120
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Status"
             },
             "properties": [
               {
@@ -2731,20 +2743,15 @@
                 "value": [
                   {
                     "options": {
-                      "RUNNING": {
+                      "1": {
                         "color": "green",
                         "index": 0,
-                        "text": "Healthy"
-                      }
-                    },
-                    "type": "value"
-                  },
-                  {
-                    "options": {
-                      "FAILED": {
+                        "text": "RUNNING"
+                      },
+                      "0": {
                         "color": "red",
                         "index": 1,
-                        "text": "Failing"
+                        "text": "FAILED"
                       }
                     },
                     "type": "value"
@@ -2756,19 +2763,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "component"
-            },
-            "properties": [
-              {
-                "id": "custom.width",
-                "value": 120
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "response_ms"
+              "options": "Response (ms)"
             },
             "properties": [
               {
@@ -2778,42 +2773,10 @@
               {
                 "id": "custom.align",
                 "value": "center"
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "last_checked"
-            },
-            "properties": [
+              },
               {
-                "id": "custom.width",
-                "value": 160
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "next_check"
-            },
-            "properties": [
-              {
-                "id": "custom.width",
-                "value": 160
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "error"
-            },
-            "properties": [
-              {
-                "id": "custom.width",
-                "value": 320
+                "id": "unit",
+                "value": "ms"
               }
             ]
           }
@@ -2844,57 +2807,140 @@
           "datasource": {
             "type": "prometheus"
           },
-          "expr": "blinkit_infra",
+          "expr": "blinkit_infra_status{component!=\"OVERALL\"}",
           "format": "table",
           "instant": true,
           "legendFormat": "",
           "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus"
+          },
+          "expr": "blinkit_infra_response_ms{component!=\"OVERALL\"}",
+          "format": "table",
+          "instant": true,
+          "legendFormat": "",
+          "refId": "B"
         }
       ],
       "title": "Infrastructure Health Details",
       "transformations": [
         {
-          "id": "labelsToFields",
+          "id": "joinByField",
           "options": {
-            "mode": "columns"
+            "byField": "component",
+            "mode": "outer"
           }
-        },
-        {
-          "id": "merge",
-          "options": {}
         },
         {
           "id": "organize",
           "options": {
             "excludeByName": {
-              "Time": true,
-              "Value": true,
-              "__name__": true,
-              "application": true,
-              "blinkit_infra": true,
-              "instance": true,
-              "job": true
+              "Time 1": true,
+              "Time 2": true,
+              "__name__ 1": true,
+              "__name__ 2": true,
+              "application 1": true,
+              "application 2": true,
+              "instance 1": true,
+              "instance 2": true,
+              "job 1": true,
+              "job 2": true
             },
             "indexByName": {
               "component": 0,
-              "error": 5,
-              "last_checked": 3,
-              "next_check": 4,
-              "response_ms": 2,
-              "status": 1
+              "Value #A": 1,
+              "Value #B": 2
             },
             "renameByName": {
-              "component": "Infra Name",
-              "error": "Error",
-              "last_checked": "Last Checked",
-              "next_check": "Next Scheduled Check",
-              "response_ms": "Response (ms)",
-              "status": "Is Healthy"
+              "component": "Component",
+              "Value #A": "Status",
+              "Value #B": "Response (ms)"
             }
           }
         }
       ],
       "type": "table"
+    },
+    {
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [
+            {
+              "options": {
+                "1": {
+                  "color": "green",
+                  "index": 0,
+                  "text": "ALL SYSTEMS OK"
+                },
+                "0": {
+                  "color": "red",
+                  "index": 1,
+                  "text": "DEGRADED"
+                }
+              },
+              "type": "value"
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 7,
+        "x": 17,
+        "y": 85.2
+      },
+      "id": 76,
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "text": {},
+        "textMode": "auto"
+      },
+      "pluginVersion": "10.4.2",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "blinkit_infra_status{component=\"OVERALL\"}",
+          "format": "time_series",
+          "instant": true,
+          "legendFormat": "Overall Status",
+          "refId": "A"
+        }
+      ],
+      "title": "Infrastructure Overall Health",
+      "type": "stat"
     },
     {
       "collapsed": false,
