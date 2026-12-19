@@ -1,0 +1,111 @@
+# ─────────────────────────────────────────────────────────────────
+# DB keep-alive — stops the free prod databases being deleted or paused
+#
+#   Upstash Redis  deletes free databases after 14 days without activity
+#   MongoDB Atlas  pauses free (M0) clusters after 60 days without connections
+#
+# Every 3 days each job writes a "keepalive" value and reads it back, which
+# counts as activity. The two jobs run independently, so one failing does
+# not hide the other.
+#
+# If a database is gone or credentials are wrong, that job FAILS and
+# GitHub emails you — so you hear about it before the next deploy.
+#
+# Required repository secrets (Settings → Secrets and variables → Actions):
+#   UPSTASH_REDIS_REST_URL    e.g. https://xxxx-12345.upstash.io
+#   UPSTASH_REDIS_REST_TOKEN  the database's REST token (not the Redis password)
+#                             Both are on the database page in console.upstash.com → "REST API".
+#   MONGO_URI                 the same mongodb+srv://... string the services use
+#
+# Atlas only accepts connections from allowed IPs. GitHub runners have no
+# fixed IP, so Atlas → Network Access must allow 0.0.0.0/0 for this job to
+# connect (the user/password in MONGO_URI still protects the cluster).
+#
+# Note: GitHub pauses scheduled workflows in public repos after 60 days
+# with no repository activity (you get an email; re-enable with one click
+# under Actions → DB keep-alive).
+# ─────────────────────────────────────────────────────────────────
+name: DB keep-alive (Redis + MongoDB)
+
+on:
+  schedule:
+    - cron: "0 6 */3 * *"   # every 3 days at 06:00 UTC
+  workflow_dispatch:         # allow manual runs from the Actions tab
+
+permissions:
+  contents: read
+
+jobs:
+  redis:
+    name: Upstash Redis
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ping Upstash Redis (SET + GET)
+        env:
+          URL: ${{ secrets.UPSTASH_REDIS_REST_URL }}
+          TOKEN: ${{ secrets.UPSTASH_REDIS_REST_TOKEN }}
+        run: |
+          set -eu
+          if [ -z "$URL" ] || [ -z "$TOKEN" ]; then
+            echo "::error::UPSTASH_REDIS_REST_URL / UPSTASH_REDIS_REST_TOKEN secrets are not set"
+            exit 1
+          fi
+
+          STAMP="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+
+          # SET keepalive <timestamp> EX 30 days — a real write counts as activity
+          SET=$(curl -sS --fail-with-body --max-time 20 \
+            -H "Authorization: Bearer $TOKEN" \
+            "$URL/set/keepalive/$STAMP/EX/2592000")
+          echo "SET -> $SET"
+
+          # GET it back and verify the round trip
+          GET=$(curl -sS --fail-with-body --max-time 20 \
+            -H "Authorization: Bearer $TOKEN" \
+            "$URL/get/keepalive")
+          echo "GET -> $GET"
+
+          case "$GET" in
+            *"$STAMP"*) echo "Upstash Redis is alive (keepalive=$STAMP)" ;;
+            *) echo "::error::Upstash keep-alive round trip failed: $GET"; exit 1 ;;
+          esac
+
+  mongodb:
+    name: MongoDB Atlas
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Install pymongo
+        run: pip install --quiet "pymongo>=4.6"   # includes dnspython for mongodb+srv
+
+      - name: Ping MongoDB Atlas (upsert + read)
+        env:
+          MONGO_URI: ${{ secrets.MONGO_URI }}
+        shell: python
+        run: |
+          import os, sys
+          from datetime import datetime, timezone
+          from pymongo import MongoClient
+
+          uri = os.environ.get("MONGO_URI", "")
+          if not uri:
+              print("::error::MONGO_URI secret is not set")
+              sys.exit(1)
+
+          stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+          try:
+              client = MongoClient(uri, serverSelectionTimeoutMS=20000)
+              # One tiny document in its own db, overwritten each run — never grows
+              coll = client["keepalive_db"]["keepalive"]
+              coll.update_one({"_id": "keepalive"}, {"$set": {"at": stamp}}, upsert=True)
+              doc = coll.find_one({"_id": "keepalive"})
+          except Exception as e:
+              print(f"::error::MongoDB keep-alive failed: {e}")
+              sys.exit(1)
+
+          print(f"READ -> {doc}")
+          if not doc or doc.get("at") != stamp:
+              print(f"::error::MongoDB keep-alive round trip failed: {doc}")
+              sys.exit(1)
+          print(f"MongoDB Atlas is alive (keepalive={stamp})")
