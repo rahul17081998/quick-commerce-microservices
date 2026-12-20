@@ -4,7 +4,7 @@
 #
 # Steps
 #   1. preflight   connect (pinned host key), check the VM's repo is clean
-#   2. sync code   fast-forward the VM's checkout to the commit being deployed
+#   2. sync code   check out the released commit on the VM (detached)
 #                  (scripts, compose files and configs must match the JARs)
 #   3. upload      copy dist/jars to a new release dir and verify SHA256SUMS
 #   4. switch      stop services → back up current JARs → install new JARs → start
@@ -17,6 +17,7 @@
 #   VM_KNOWN_HOSTS_FILE    pinned host key    (CI writes VM_HOST_KEY to a file)
 #   VM_APP_DIR             checkout on the VM (default ~/quick-commerce-microservices)
 #   DEPLOY_SHA             commit to deploy   (default: local HEAD)
+#   RELEASE_TAG            release tag, e.g. v1.4.0 (optional; used in names)
 #   HEALTH_TIMEOUT         seconds to wait for health (default 300)
 # ─────────────────────────────────────────────────────────────────
 source "$(dirname "$0")/lib.sh"
@@ -30,7 +31,7 @@ cd "$REPO_ROOT"
 VM_APP_DIR="${VM_APP_DIR:-~/quick-commerce-microservices}"
 DEPLOY_SHA="${DEPLOY_SHA:-$(git rev-parse HEAD)}"
 HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-300}"
-RELEASE="$(date -u +%Y%m%d-%H%M%S)-${DEPLOY_SHA:0:7}"
+RELEASE="$(date -u +%Y%m%d-%H%M%S)-${RELEASE_TAG:-${DEPLOY_SHA:0:7}}"
 
 [ -f dist/jars/SHA256SUMS ] || die "dist/jars is missing — run 'ci/backend.sh --package' first"
 
@@ -48,7 +49,9 @@ end_section
 
 # ── 2. Sync code ────────────────────────────────────────────────
 section "Sync code to ${DEPLOY_SHA:0:7}"
-remote "set -e; cd $VM_APP_DIR; git fetch --quiet origin main; git merge --ff-only --quiet $DEPLOY_SHA; git log --oneline -1"
+# Releases come from release/* branches, so check out the exact commit
+# instead of fast-forwarding a branch.
+remote "set -e; cd $VM_APP_DIR; git fetch --quiet --tags origin; git checkout --quiet --detach $DEPLOY_SHA; git log --oneline -1"
 end_section
 
 # ── 3. Upload + verify ──────────────────────────────────────────
@@ -91,7 +94,7 @@ end_section
 if $healthy; then
   remote "cd $VM_APP_DIR/backend/.releases && ls -1d 2*/ 2>/dev/null | sort | head -n -3 | xargs -r rm -rf"  # keep last 3
   log "deploy $RELEASE healthy"
-  summary "### Deploy"; summary "✅ Release \`$RELEASE\` is live on the Oracle VM"
+  summary "### Backend deploy"; summary "✅ Release \`$RELEASE\` is live on the Oracle VM"
   exit 0
 fi
 

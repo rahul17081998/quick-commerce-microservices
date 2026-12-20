@@ -5,11 +5,15 @@
 # (runnable locally), and the switches live in deploy.config.
 # Pipeline logic lives in ci/*.sh; switches in deploy.config
 #
-#   plan ──┬─ secrets ──────────────┐
-#          ├─ backend  (build+test) ├─▶ deploy (main, backend changed,
-#          ├─ frontend (lint+build) │          BACKEND_DEPLOY_ENABLED=true)
+#   plan ──┬─ secrets ──────────────┐   ┌▶ deploy-backend  ─┐
+#          ├─ backend  (build+test) ├───┤                   ├─▶ github-release
+#          ├─ frontend (lint+build) │   └▶ deploy-frontend ─┘
 #          ├─ audit (dependencies)  │
 #          └─ dependency-review (PR)┘
+#
+# Deploys run ONLY for a release tag vX.Y.Z pushed on a release/* branch
+# (and only the newest version). Branch pushes and PRs never deploy.
+# A manual run on a tag redeploys it (e.g. roll back to an older release).
 #
 # Actions are pinned to full commit SHAs (tag in the comment); Dependabot
 # keeps them current. CodeQL static analysis runs in codeql.yml.
@@ -19,6 +23,7 @@ name: CI/CD
 on:
   push:
     branches: ["**"]
+    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
@@ -30,7 +35,7 @@ permissions:
 # On main, runs queue instead, so a deploy is never cancelled half-way.
 concurrency:
   group: ci-cd-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}
 
 env:
   JAVA_VERSION: "21"
@@ -43,7 +48,10 @@ jobs:
     timeout-minutes: 5
     outputs:
       backend: ${{ steps.detect.outputs.backend }}
-      deploy: ${{ steps.detect.outputs.deploy }}
+      release: ${{ steps.detect.outputs.release }}
+      tag: ${{ steps.detect.outputs.tag }}
+      deploy_backend: ${{ steps.detect.outputs.deploy_backend }}
+      deploy_frontend: ${{ steps.detect.outputs.deploy_frontend }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -81,7 +89,7 @@ jobs:
           distribution: temurin
           java-version: ${{ env.JAVA_VERSION }}
           cache: maven
-      - run: ci/backend.sh ${{ needs.plan.outputs.deploy == 'true' && '--package' || '' }}
+      - run: ci/backend.sh ${{ needs.plan.outputs.deploy_backend == 'true' && '--package' || '' }}
       - name: Upload test reports (on failure)
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -90,7 +98,7 @@ jobs:
           path: backend/*/target/surefire-reports/
           retention-days: 7
       - name: Upload JARs for deploy
-        if: needs.plan.outputs.deploy == 'true'
+        if: needs.plan.outputs.deploy_backend == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: service-jars
@@ -138,17 +146,17 @@ jobs:
           fail-on-severity: high
           comment-summary-in-pr: on-failure
 
-  deploy:
+  deploy-backend:
     name: Deploy backend → Oracle VM
     needs: [plan, secrets, backend, frontend, audit]
-    if: needs.plan.outputs.deploy == 'true'
+    if: needs.plan.outputs.deploy_backend == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     environment:
       name: production
       url: https://blinkit-clone-psi-murex.vercel.app
     concurrency:
-      group: deploy-production
+      group: deploy-backend-production
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -173,6 +181,54 @@ jobs:
           VM_SSH_KEY_FILE: ${{ runner.temp }}/deploy_key
           VM_KNOWN_HOSTS_FILE: ${{ runner.temp }}/known_hosts
           DEPLOY_SHA: ${{ github.sha }}
+          RELEASE_TAG: ${{ needs.plan.outputs.tag }}
       - name: Remove SSH credentials
         if: always()
         run: rm -f "$RUNNER_TEMP/deploy_key" "$RUNNER_TEMP/known_hosts"
+
+  deploy-frontend:
+    name: Deploy frontend → Vercel
+    needs: [plan, secrets, backend, frontend, audit]
+    if: needs.plan.outputs.deploy_frontend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: production-frontend
+      url: https://blinkit-clone-psi-murex.vercel.app
+    concurrency:
+      group: deploy-frontend-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - run: ci/deploy-frontend.sh
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          RELEASE_TAG: ${{ needs.plan.outputs.tag }}
+
+  github-release:
+    name: GitHub Release
+    needs: [plan, deploy-backend, deploy-frontend]
+    # Runs when the release deployed everything that was switched on.
+    if: >-
+      always() && needs.plan.outputs.release == 'true' &&
+      !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Create release notes (skipped if the release already exists)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.plan.outputs.tag }}
+        run: |
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "release $TAG already exists"
+          else
+            gh release create "$TAG" -R "$GITHUB_REPOSITORY" --verify-tag --generate-notes --latest
+          fi
