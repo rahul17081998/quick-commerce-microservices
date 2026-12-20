@@ -13,9 +13,11 @@
 #
 # A failing build/test never reaches production: deploy needs CI to pass.
 #
-# ── Turning deployment on ─────────────────────────────────────────
-# Deploy is OFF until the repository variable DEPLOY_ENABLED = true
-# (Settings → Secrets and variables → Actions → Variables).
+# ── Turning deployment on/off ─────────────────────────────────────
+# Controlled by the file deploy.config in the repo root:
+#     BACKEND_DEPLOY_ENABLED=true    → pushes to main that change backend/ deploy
+#     BACKEND_DEPLOY_ENABLED=false   → CI only, nothing touches the VM
+# Change it with a normal commit. Flipping it to true deploys on that push.
 # Required secrets before turning it on:
 #   VM_HOST       public IP of the Oracle VM
 #   VM_USER       SSH user, e.g. ubuntu
@@ -26,8 +28,8 @@
 # Optional variable:
 #   VM_APP_DIR    repo checkout on the VM (default ~/quick-commerce-microservices)
 #
-# Manual deploy: Actions → CI/CD → Run workflow (deploys the chosen branch's HEAD
-# only if it is main).
+# Manual deploy: Actions → CI/CD → Run workflow on main (still needs
+# BACKEND_DEPLOY_ENABLED=true in deploy.config).
 # ─────────────────────────────────────────────────────────────────
 name: CI/CD
 
@@ -47,6 +49,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       backend: ${{ steps.diff.outputs.backend }}
+      deploy: ${{ steps.decide.outputs.deploy }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -57,10 +60,21 @@ jobs:
           if [ "${{ github.event_name }}" != "push" ] || [ -z "$BEFORE" ] \
              || ! git cat-file -e "$BEFORE" 2>/dev/null; then
             echo "backend=true" >> "$GITHUB_OUTPUT"      # manual run / new branch → assume yes
-          elif git diff --name-only "$BEFORE" "${{ github.sha }}" | grep -q -E '^(backend/|\.github/workflows/ci-cd\.yml)'; then
+          elif git diff --name-only "$BEFORE" "${{ github.sha }}" | grep -q -E '^(backend/|deploy\.config$|\.github/workflows/ci-cd\.yml)'; then
             echo "backend=true" >> "$GITHUB_OUTPUT"
           else
             echo "backend=false" >> "$GITHUB_OUTPUT"
+          fi
+      - id: decide
+        name: Decide whether to deploy (deploy.config)
+        run: |
+          ENABLED=$(grep -E '^\s*BACKEND_DEPLOY_ENABLED\s*=' deploy.config 2>/dev/null | tail -1 | cut -d= -f2 | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')
+          echo "deploy.config: BACKEND_DEPLOY_ENABLED=${ENABLED:-<missing>}"
+          if [ "${{ github.ref }}" = "refs/heads/main" ] && [ "${{ github.event_name }}" != "pull_request" ] \
+             && [ "${{ steps.diff.outputs.backend }}" = "true" ] && [ "$ENABLED" = "true" ]; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"; echo "→ will deploy"
+          else
+            echo "deploy=false" >> "$GITHUB_OUTPUT"; echo "→ no deploy"
           fi
 
   # ── CI: backend ──────────────────────────────────────────────────
@@ -84,7 +98,7 @@ jobs:
       # The JARs (~1 GB) are only needed by the deploy job, so skip collecting
       # and uploading them unless this run will actually deploy.
       - name: Collect service JARs
-        if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.changes.outputs.backend == 'true' && vars.DEPLOY_ENABLED == 'true' }}
+        if: ${{ needs.changes.outputs.deploy == 'true' }}
         working-directory: backend
         run: |
           for jar in */target/*-SNAPSHOT.jar; do
@@ -94,7 +108,7 @@ jobs:
           ls ../jars
 
       - uses: actions/upload-artifact@v5
-        if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.changes.outputs.backend == 'true' && vars.DEPLOY_ENABLED == 'true' }}
+        if: ${{ needs.changes.outputs.deploy == 'true' }}
         with:
           name: service-jars
           path: jars/
@@ -126,11 +140,7 @@ jobs:
   deploy:
     name: Deploy backend to Oracle VM
     needs: [changes, backend, frontend]
-    if: >-
-      github.ref == 'refs/heads/main' &&
-      github.event_name != 'pull_request' &&
-      needs.changes.outputs.backend == 'true' &&
-      vars.DEPLOY_ENABLED == 'true'
+    if: needs.changes.outputs.deploy == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: production
