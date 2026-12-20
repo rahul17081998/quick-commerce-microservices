@@ -17,7 +17,7 @@
 #   VM_KNOWN_HOSTS_FILE    pinned host key    (CI writes VM_HOST_KEY to a file)
 #   VM_APP_DIR             checkout on the VM (default ~/quick-commerce-microservices)
 #   DEPLOY_SHA             commit to deploy   (default: local HEAD)
-#   RELEASE_TAG            release tag, e.g. v1.4.0 (optional; used in names)
+#   RELEASE_TAG            release tag (required; must point at the deployed commit)
 #   HEALTH_TIMEOUT         seconds to wait for health (default 300)
 # ─────────────────────────────────────────────────────────────────
 source "$(dirname "$0")/lib.sh"
@@ -31,6 +31,13 @@ cd "$REPO_ROOT"
 VM_APP_DIR="${VM_APP_DIR:-~/quick-commerce-microservices}"
 DEPLOY_SHA="${DEPLOY_SHA:-$(git rev-parse HEAD)}"
 HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-300}"
+: "${RELEASE_TAG:?RELEASE_TAG is not set — the backend is deployed only from a release tag}"
+TAG_NAME="$RELEASE_TAG"
+git fetch --quiet --tags --force origin 2>/dev/null || true
+tag_sha="$(git rev-parse --verify --quiet "refs/tags/$TAG_NAME^{commit}")" \
+  || die "release tag '$TAG_NAME' does not exist — refusing to deploy"
+[ "$tag_sha" = "$(git rev-parse "$DEPLOY_SHA^{commit}")" ] \
+  || die "tag '$TAG_NAME' points at ${tag_sha:0:7}, not the commit being deployed (${DEPLOY_SHA:0:7})"
 RELEASE="$(date -u +%Y%m%d-%H%M%S)-${RELEASE_TAG:-${DEPLOY_SHA:0:7}}"
 
 [ -f dist/jars/SHA256SUMS ] || die "dist/jars is missing — run 'ci/backend.sh --package' first"

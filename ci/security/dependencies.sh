@@ -5,8 +5,8 @@
 # Policy (tune in deploy.config):
 #   frontend runtime deps (shipped to users):  fail on AUDIT_FAIL_LEVEL+ (default high)
 #   frontend dev/build-only deps:              reported, never block
-#   backend (Maven):                           covered by Dependabot alerts and
-#                                              the PR dependency-review gate
+#   backend (Maven):                           covered by the PR dependency-review
+#                                              gate (alerts in the Security tab)
 # ─────────────────────────────────────────────────────────────────
 source "$(dirname "$0")/../lib.sh"
 require npm python3

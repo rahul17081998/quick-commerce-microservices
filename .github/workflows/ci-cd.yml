@@ -18,8 +18,8 @@
 # Other branches and PRs never deploy.
 # A manual run on a tag redeploys it (e.g. roll back to an older release).
 #
-# Actions are pinned to full commit SHAs (tag in the comment); Dependabot
-# keeps them current. CodeQL static analysis runs in codeql.yml.
+# Actions are pinned to full commit SHAs (tag in the comment); version
+# bumps are manual (no bot PRs). CodeQL static analysis runs in codeql.yml.
 # ─────────────────────────────────────────────────────────────────
 name: CI/CD
 
