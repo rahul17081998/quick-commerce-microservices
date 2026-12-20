@@ -1,4 +1,4 @@
-# Blinkit Clone — Backend
+# QuickCommerce Clone — Backend
 
 > **Stack:** Spring Boot 3.3.6 + Spring Cloud 2023.0.3 + MongoDB Atlas + Redis + Kafka + JWT
 > **Architecture:** Microservices (Spring Cloud)
@@ -25,18 +25,18 @@ Stage 1 sets up the foundational infrastructure. All services boot, register wit
 
 | Container | Port | Description |
 |---|---|---|
-| `blinkit-redis` | 6379 | Redis — cart storage, rate limiting, token blacklist |
-| `blinkit-kafka` | 9092 | Kafka broker — event bus for all async communication |
-| `blinkit-zookeeper` | 2181 | Zookeeper — required by Kafka |
-| `blinkit-kafka-ui` | 9093 | Kafka UI — browse topics and messages |
-| `blinkit-redis-ui` | 9191 | Redis Commander — browse Redis keys visually |
+| `quickcommerce-redis` | 6379 | Redis — cart storage, rate limiting, token blacklist |
+| `quickcommerce-kafka` | 9092 | Kafka broker — event bus for all async communication |
+| `quickcommerce-zookeeper` | 2181 | Zookeeper — required by Kafka |
+| `quickcommerce-kafka-ui` | 9093 | Kafka UI — browse topics and messages |
+| `quickcommerce-redis-ui` | 9191 | Redis Commander — browse Redis keys visually |
 
 ---
 
 ### Project Structure
 
 ```
-blinkit-clone/
+quick-commerce-microservices/
 ├── backend/
 │   ├── pom.xml                   ← Parent POM (multi-module Maven, Spring Cloud BOM)
 │   ├── eureka-server/            ← Service discovery (port 8761)
@@ -45,7 +45,7 @@ blinkit-clone/
 │   │       └── configs/
 │   │           └── application.yml   ← Shared config for ALL services
 │   └── api-gateway/              ← Spring Cloud Gateway (port 8080)
-│       └── src/main/java/com/blinkit/gateway/
+│       └── src/main/java/com/quickcommerce/gateway/
 │           ├── filter/
 │           │   └── JwtAuthFilter.java    ← Global JWT filter (validates token, injects headers)
 │           └── config/
@@ -129,11 +129,11 @@ docker ps
 
 Expected output:
 ```
-blinkit-kafka-ui    Up    0.0.0.0:9093->8080/tcp
-blinkit-kafka       Up (healthy)   0.0.0.0:9092->9092/tcp
-blinkit-redis-ui    Up (healthy)   0.0.0.0:9191->8081/tcp
-blinkit-zookeeper   Up (healthy)   0.0.0.0:2181->2181/tcp
-blinkit-redis       Up (healthy)   0.0.0.0:6379->6379/tcp
+quickcommerce-kafka-ui    Up    0.0.0.0:9093->8080/tcp
+quickcommerce-kafka       Up (healthy)   0.0.0.0:9092->9092/tcp
+quickcommerce-redis-ui    Up (healthy)   0.0.0.0:9191->8081/tcp
+quickcommerce-zookeeper   Up (healthy)   0.0.0.0:2181->2181/tcp
+quickcommerce-redis       Up (healthy)   0.0.0.0:6379->6379/tcp
 ```
 
 #### Step 2 — Start Eureka Server (first — others depend on it)
@@ -159,7 +159,7 @@ REDIS_HOST=localhost \
 REDIS_PORT=6379 \
 REDIS_PASSWORD=localpassword \
 EUREKA_SERVER_URL=http://localhost:8761/eureka \
-JWT_SECRET_KEY=blinkit-dev-secret-key-minimum-32-chars!! \
+JWT_SECRET_KEY=change-me-to-a-random-string-of-at-least-32-chars \
 java -jar backend/api-gateway/target/api-gateway-1.0.0-SNAPSHOT.jar
 ```
 
@@ -205,7 +205,7 @@ All variables are defined in `.env`. Key ones for Stage 1:
 | `REDIS_PORT` | `6379` | Redis port |
 | `REDIS_PASSWORD` | `localpassword` | Redis password (set in docker-compose.infra.yml) |
 | `EUREKA_SERVER_URL` | `http://localhost:8761/eureka` | Eureka registration URL |
-| `JWT_SECRET_KEY` | `blinkit-dev-secret-key-minimum-32-chars!!` | Must be 32+ chars, same across all services |
+| `JWT_SECRET_KEY` | `change-me-to-a-random-string-of-at-least-32-chars` | Must be 32+ chars, same across all services |
 | `KAFKA_BOOTSTRAP_SERVERS` | `localhost:9092` | Kafka broker address |
 
 > Never commit real secrets to git. The `.env` file is in `.gitignore`.
@@ -219,7 +219,7 @@ The file `backend/config-server/src/main/resources/configs/application.yml` is s
 - Kafka producer/consumer settings
 - Eureka client registration
 - Actuator endpoints
-- Log level (`DEBUG` for `com.blinkit.*`)
+- Log level (`DEBUG` for `com.quickcommerce.*`)
 
 Service-specific overrides go in `configs/{service-name}.yml` in the same folder.
 

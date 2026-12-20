@@ -192,7 +192,7 @@ export default function CartPage() {
 
   if (items.length === 0) {
     return (
-      <div className="min-h-screen bg-blinkit-bg">
+      <div className="min-h-screen bg-quickcommerce-bg">
         <Header />
         <div className="flex flex-col items-center justify-center py-24 text-center px-4">
           <ShoppingBag size={56} className="text-gray-200 mb-4" />
@@ -207,7 +207,7 @@ export default function CartPage() {
   }
 
   return (
-    <div className="min-h-screen bg-blinkit-bg">
+    <div className="min-h-screen bg-quickcommerce-bg">
       <Header />
       <main className="max-w-2xl mx-auto px-4 py-4 pb-24 space-y-4">
 

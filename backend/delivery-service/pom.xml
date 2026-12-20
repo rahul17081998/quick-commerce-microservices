@@ -6,8 +6,8 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>com.blinkit</groupId>
-        <artifactId>blinkit-parent</artifactId>
+        <groupId>com.quickcommerce</groupId>
+        <artifactId>quickcommerce-parent</artifactId>
         <version>1.0.0-SNAPSHOT</version>
         <relativePath>../pom.xml</relativePath>
     </parent>
@@ -17,7 +17,7 @@
 
     <dependencies>
         <dependency>
-            <groupId>com.blinkit</groupId>
+            <groupId>com.quickcommerce</groupId>
             <artifactId>common-lib</artifactId>
             <version>${project.version}</version>
         </dependency>

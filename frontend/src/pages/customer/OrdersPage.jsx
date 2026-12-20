@@ -67,7 +67,7 @@ export default function OrdersPage() {
   };
 
   return (
-    <div className="min-h-screen bg-blinkit-bg">
+    <div className="min-h-screen bg-quickcommerce-bg">
       <Header />
       <main className="max-w-2xl mx-auto px-4 py-4 pb-24">
 

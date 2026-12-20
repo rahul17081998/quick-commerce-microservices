@@ -73,7 +73,7 @@ export default function HomePage() {
   const coupon = coupons[bannerIdx];
 
   return (
-    <div className="min-h-screen bg-blinkit-bg">
+    <div className="min-h-screen bg-quickcommerce-bg">
       <Header />
 
       <main className="max-w-7xl mx-auto px-4 py-4 pb-24 space-y-6">

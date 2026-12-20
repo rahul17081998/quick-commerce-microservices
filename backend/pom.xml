@@ -14,11 +14,11 @@
     </parent>
 
     <!-- ─── Project Identity ─────────────────────────────────────── -->
-    <groupId>com.blinkit</groupId>
-    <artifactId>blinkit-parent</artifactId>
+    <groupId>com.quickcommerce</groupId>
+    <artifactId>quickcommerce-parent</artifactId>
     <version>1.0.0-SNAPSHOT</version>
     <packaging>pom</packaging>
-    <name>Blinkit Clone — Parent POM</name>
+    <name>QuickCommerce Clone — Parent POM</name>
 
     <!-- ─── All Microservice Modules ─────────────────────────────── -->
     <modules>

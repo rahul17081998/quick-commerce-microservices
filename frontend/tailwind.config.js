@@ -19,7 +19,7 @@ export default {
           700: '#685100',
         },
         dark: '#0C0F0A',
-        blinkit: {
+        quickcommerce: {
           yellow: '#F8C200',
           green: '#22C55E',
           bg: '#F5F5F5',

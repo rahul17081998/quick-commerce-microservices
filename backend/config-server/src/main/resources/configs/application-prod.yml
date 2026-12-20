@@ -5,7 +5,7 @@
 
 logging:
   level:
-    com.blinkit: INFO
+    com.quickcommerce: INFO
     org.springframework: WARN
     org.apache.kafka: WARN
 

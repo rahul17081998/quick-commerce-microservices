@@ -5,17 +5,17 @@ apiVersion: 1
 
 contactPoints:
   - orgId: 1
-    name: blinkit-email
+    name: quickcommerce-email
     receivers:
-      - uid: blinkit-email-rcv-v1
+      - uid: quickcommerce-email-rcv-v1
         type: email
         settings:
           addresses: ${ADMIN_EMAIL}
           singleEmail: false
-          # Pipe-delimited subject: "Blinkit Infra | <SEVERITY> | <COMPONENT> <STATE>"
+          # Pipe-delimited subject: "QuickCommerce Infra | <SEVERITY> | <COMPONENT> <STATE>"
           #   firing  → CRITICAL | <COMPONENT> DOWN   (OVERALL → OVERALL DEGRADED)
           #   resolved→ RESOLVED | <COMPONENT> UP     (OVERALL → OVERALL RECOVERED)
-          subject: 'Blinkit Infra | {{ if eq .Status "firing" }}CRITICAL{{ else }}RESOLVED{{ end }} | {{ if eq .Status "firing" }}{{ if eq .GroupLabels.component "OVERALL" }}OVERALL DEGRADED{{ else }}{{ .GroupLabels.component }} DOWN{{ end }}{{ else }}{{ if eq .GroupLabels.component "OVERALL" }}OVERALL RECOVERED{{ else }}{{ .GroupLabels.component }} UP{{ end }}{{ end }}'
+          subject: 'QuickCommerce Infra | {{ if eq .Status "firing" }}CRITICAL{{ else }}RESOLVED{{ end }} | {{ if eq .Status "firing" }}{{ if eq .GroupLabels.component "OVERALL" }}OVERALL DEGRADED{{ else }}{{ .GroupLabels.component }} DOWN{{ end }}{{ else }}{{ if eq .GroupLabels.component "OVERALL" }}OVERALL RECOVERED{{ else }}{{ .GroupLabels.component }} UP{{ end }}{{ end }}'
           message: |
             {{ len .Alerts.Firing }} alert(s) firing, {{ len .Alerts.Resolved }} resolved.
 
@@ -38,7 +38,7 @@ contactPoints:
 # ── Notification Policy ───────────────────────────────────────────────────────
 policies:
   - orgId: 1
-    receiver: blinkit-email
+    receiver: quickcommerce-email
     group_by: ['alertname', 'component']
     group_wait: 10s
     group_interval: 1m
@@ -48,7 +48,7 @@ policies:
 groups:
   - orgId: 1
     name: infra-health
-    folder: Blinkit Alerts
+    folder: QuickCommerce Alerts
     # Evaluate every 10s so a >20s outage is caught quickly (see `for` on each rule).
     interval: 10s
 
@@ -63,7 +63,7 @@ groups:
           severity: critical
         annotations:
           summary: "{{ $labels.component }} is DOWN"
-          description: "{{ $labels.component }} has been FAILED for more than 20 seconds. Check the Blinkit Grafana infra health panel."
+          description: "{{ $labels.component }} has been FAILED for more than 20 seconds. Check the QuickCommerce Grafana infra health panel."
         data:
           - refId: A
             datasourceUid: prometheus
@@ -71,7 +71,7 @@ groups:
               from: 300
               to: 0
             model:
-              expr: blinkit_infra_status{component!="OVERALL"}
+              expr: quickcommerce_infra_status{component!="OVERALL"}
               instant: true
               legendFormat: "{{ component }}"
           - refId: C
@@ -93,14 +93,14 @@ groups:
 
       # Fires when OVERALL is FAILED for > 30s (one or more components are down)
       - uid: infra-overall-down-v2
-        title: Blinkit Infrastructure Degraded
+        title: QuickCommerce Infrastructure Degraded
         condition: C
         for: 30s
         labels:
           severity: critical
           component: OVERALL
         annotations:
-          summary: "Blinkit infrastructure is DEGRADED"
+          summary: "QuickCommerce infrastructure is DEGRADED"
           description: "One or more infrastructure components (MongoDB/Redis/Kafka/CDN) are DOWN. Check the Grafana infra health panel immediately."
         data:
           - refId: A
@@ -109,7 +109,7 @@ groups:
               from: 300
               to: 0
             model:
-              expr: blinkit_infra_status{component="OVERALL"}
+              expr: quickcommerce_infra_status{component="OVERALL"}
               instant: true
               legendFormat: OVERALL
           - refId: C

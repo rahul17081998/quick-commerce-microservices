@@ -2,7 +2,7 @@ services:
 
   prometheus:
     image: prom/prometheus:v2.51.2
-    container_name: blinkit-prometheus
+    container_name: quickcommerce-prometheus
     restart: unless-stopped
     ports:
       - "9090:9090"
@@ -22,7 +22,7 @@ services:
 
   grafana:
     image: grafana/grafana:10.4.2
-    container_name: blinkit-grafana
+    container_name: quickcommerce-grafana
     restart: unless-stopped
     ports:
       - "3000:3000"
@@ -39,7 +39,7 @@ services:
       - GF_SMTP_USER=${SMTP_USERNAME}
       - GF_SMTP_PASSWORD=${SMTP_PASSWORD}
       - GF_SMTP_FROM_ADDRESS=${SMTP_USERNAME}
-      - GF_SMTP_FROM_NAME=Blinkit Monitoring
+      - GF_SMTP_FROM_NAME=QuickCommerce Monitoring
       - GF_SMTP_STARTTLS_POLICY=MandatoryStartTLS
       # Unified alerting
       - GF_ALERTING_ENABLED=false
@@ -64,7 +64,7 @@ services:
 
   kafka-exporter:
     image: danielqsj/kafka-exporter:latest
-    container_name: blinkit-kafka-exporter
+    container_name: quickcommerce-kafka-exporter
     restart: unless-stopped
     ports:
       - "9308:9308"
@@ -75,11 +75,11 @@ services:
                                        # causing "No data" in Grafana panels on healthy dev environments
     networks:
       - monitoring
-      - backend_blinkit-network         # joins infra network so 'kafka' hostname resolves
+      - backend_quickcommerce-network         # joins infra network so 'kafka' hostname resolves
 
   node-exporter:
     image: prom/node-exporter:v1.7.0
-    container_name: blinkit-node-exporter
+    container_name: quickcommerce-node-exporter
     restart: unless-stopped
     ports:
       - "9100:9100"
@@ -97,11 +97,11 @@ services:
 
   # ── MongoDB Exporter — Atlas connectivity health ───────────────────────────
   # Exports mongodb_up=1 (healthy) / 0 (unreachable) plus Atlas connection metrics.
-  # Prometheus recording rules (prometheus-rules.yml) map this to blinkit_infra_status{component="MONGODB"}.
+  # Prometheus recording rules (prometheus-rules.yml) map this to quickcommerce_infra_status{component="MONGODB"}.
   # mongodb-exporter only needs the monitoring network — MongoDB Atlas is a cloud endpoint (no Docker DNS needed).
   mongodb-exporter:
     image: percona/mongodb_exporter:0.40.0
-    container_name: blinkit-mongodb-exporter
+    container_name: quickcommerce-mongodb-exporter
     restart: unless-stopped
     ports:
       - "9216:9216"
@@ -117,17 +117,17 @@ services:
       #  --no-direct-connect form is unrecognized and makes the exporter print usage and crash-loop.)
       - "--no-mongodb.direct-connect"
       # --compatible-mode emits the mongodb_up gauge that prometheus-rules.yml maps to
-      # blinkit_infra_status{component="MONGODB"}.
+      # quickcommerce_infra_status{component="MONGODB"}.
       - "--compatible-mode"
     networks:
       - monitoring
 
   # ── Redis Exporter — local Redis connectivity health ──────────────────────
   # Exports redis_up=1 (healthy) / 0 (unreachable).
-  # Must join backend_blinkit-network so 'redis' hostname resolves (Redis runs in that network).
+  # Must join backend_quickcommerce-network so 'redis' hostname resolves (Redis runs in that network).
   redis-exporter:
     image: oliver006/redis_exporter:v1.59.0
-    container_name: blinkit-redis-exporter
+    container_name: quickcommerce-redis-exporter
     restart: unless-stopped
     ports:
       - "9121:9121"
@@ -137,14 +137,14 @@ services:
       - REDIS_PASSWORD=${REDIS_PASSWORD}
     networks:
       - monitoring
-      - backend_blinkit-network           # must join infra network so 'redis' hostname resolves
+      - backend_quickcommerce-network           # must join infra network so 'redis' hostname resolves
 
   # ── Blackbox Exporter — HTTP probe for Cloudinary CDN ────────────────────
   # Probes external HTTP endpoints; Prometheus drives the target URLs via scrape config.
   # probe_success=1 if the endpoint responded (even 401 = CDN is up).
   blackbox-exporter:
     image: prom/blackbox-exporter:v0.25.0
-    container_name: blinkit-blackbox-exporter
+    container_name: quickcommerce-blackbox-exporter
     restart: unless-stopped
     ports:
       - "9115:9115"
@@ -160,5 +160,5 @@ volumes:
 networks:
   monitoring:
     driver: bridge
-  backend_blinkit-network:
+  backend_quickcommerce-network:
     external: true                     # created by docker-compose.infra.yml

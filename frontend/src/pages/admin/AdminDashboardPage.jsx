@@ -59,7 +59,7 @@ function SidebarContent({ onNavClick, onLogout }) {
           <div className="w-8 h-8 bg-yellow-400 rounded-lg flex items-center justify-center flex-shrink-0">
             <span className="text-gray-900 font-black text-base">B</span>
           </div>
-          <span className="text-base font-black text-white">Blinkit Admin</span>
+          <span className="text-base font-black text-white">QuickCommerce Admin</span>
         </a>
       </div>
 

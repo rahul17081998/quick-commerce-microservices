@@ -1,6 +1,6 @@
 #!/bin/bash
 # ─────────────────────────────────────────────────────────────────
-# stop.sh — Stop the Blinkit backend: services + infrastructure
+# stop.sh — Stop the QuickCommerce backend: services + infrastructure
 #
 # Usage:  ./stop.sh <dev|prod> [all|backend|infra]
 #   all      (default) Spring Boot services, Docker containers
@@ -182,7 +182,7 @@ stop_infra() {
     log_info "compose" "Docker not reachable; skipping container shutdown"
   else
     local before after
-    before=$(count_running "blinkit-")
+    before=$(count_running "quickcommerce-")
 
     # The infra file covers every infra service (dev and prod start subsets
     # of the same file), so one `down` stops whichever was used.
@@ -192,7 +192,7 @@ stop_infra() {
     fi
 
     # IMPORTANT: monitoring must be stopped too. When the infra `down` removes
-    # backend_blinkit-network, monitoring containers keep a stale network
+    # backend_quickcommerce-network, monitoring containers keep a stale network
     # reference and a later `up -d` fails with "network ... not found".
     # Stopping them here lets start.sh bring them up fresh.
     log_info "monitor" "Stopping monitoring stack"
@@ -208,12 +208,12 @@ stop_infra() {
       [ -f "$SCRIPT_DIR/$f" ] && (cd "$SCRIPT_DIR" && $DC -f "$f" down >/dev/null 2>&1)
     done
 
-    after=$(count_running "blinkit-")
+    after=$(count_running "quickcommerce-")
     if [ "$after" -eq 0 ]; then
       log_info "compose" "Stopped $before container(s); data volumes kept"
     else
-      log_warn "compose" "$after blinkit container(s) still running:"
-      log_output WARN "compose" "$(docker ps --filter 'name=^blinkit-' --format '{{.Names}}  {{.Status}}')"
+      log_warn "compose" "$after quickcommerce container(s) still running:"
+      log_output WARN "compose" "$(docker ps --filter 'name=^quickcommerce-' --format '{{.Names}}  {{.Status}}')"
     fi
   fi
 

@@ -51,7 +51,7 @@ export default function WalletPage() {
   };
 
   return (
-    <div className="min-h-screen bg-blinkit-bg">
+    <div className="min-h-screen bg-quickcommerce-bg">
       <Header />
       <main className="max-w-xl mx-auto px-4 py-6 pb-24 space-y-4">
         <h1 className="text-xl font-black text-gray-900">My Wallet</h1>
@@ -71,7 +71,7 @@ export default function WalletPage() {
               ₹{wallet?.balance?.toFixed(2) ?? '0.00'}
             </p>
           )}
-          <p className="text-xs text-gray-700 mt-2 opacity-70">Blinkit Wallet</p>
+          <p className="text-xs text-gray-700 mt-2 opacity-70">QuickCommerce Wallet</p>
         </div>
 
         {/* Transaction history */}
