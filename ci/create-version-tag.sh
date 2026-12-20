@@ -5,7 +5,8 @@
 # Used for automatic releases on pushes to main. The date is India time
 # (Asia/Kolkata); NN counts releases that day: 26.12.20.01, 26.12.20.02, …
 #
-#   - If HEAD_SHA already has a version tag (a re-run), that tag is reused.
+#   - Always creates the next number after the highest tag of that day,
+#     even if the commit already has a version tag (e.g. a re-run).
 #   - If another run pushed the same number first, the next number is tried.
 #
 # Tags pushed with the workflow's GITHUB_TOKEN do not start another
@@ -23,17 +24,8 @@ cd "$REPO_ROOT"
 
 HEAD_SHA="${HEAD_SHA:-$(git rev-parse HEAD)}"
 TAG_TZ="${TAG_TZ:-Asia/Kolkata}"
-VERSION_RE='^[0-9]{2}\.[0-9]{2}\.[0-9]{2}\.[0-9]{2,}$'
 
 git fetch --quiet --tags --force origin
-
-existing="$(git tag --points-at "$HEAD_SHA" | grep -E "$VERSION_RE" | sort -V | tail -1 || true)"
-if [ -n "$existing" ]; then
-  log "commit ${HEAD_SHA:0:7} already has version tag $existing — reusing it"
-  set_output tag "$existing"
-  summary "### Version"; summary "Reused \`$existing\` for \`${HEAD_SHA:0:7}\`"
-  exit 0
-fi
 
 git config user.name  "github-actions[bot]"
 git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
