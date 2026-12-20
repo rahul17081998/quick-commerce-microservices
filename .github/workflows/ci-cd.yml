@@ -5,14 +5,17 @@
 # (runnable locally), and the switches live in deploy.config.
 # Pipeline logic lives in ci/*.sh; switches in deploy.config
 #
-#   plan ──┬─ secrets ──────────────┐   ┌▶ deploy-backend  ─┐
-#          ├─ backend  (build+test) ├───┤                   ├─▶ github-release
-#          ├─ frontend (lint+build) │   └▶ deploy-frontend ─┘
+#   plan ──┬─ secrets ──────────────┐            ┌▶ deploy-backend  ─┐
+#          ├─ backend  (build+test) ├─▶ version ┤                   ├─▶ github-release
+#          ├─ frontend (lint+build) │  (main)   └▶ deploy-frontend ─┘
 #          ├─ audit (dependencies)  │
 #          └─ dependency-review (PR)┘
 #
-# Deploys run ONLY when a tag (any name) is pushed on a main or release/*
-# commit; the latest pushed tag wins. Branch pushes and PRs never deploy.
+# Releases: every push to main (commit or merged PR) gets a version tag
+# YY.MM.DD.NN after all checks pass and is deployed (AUTO_RELEASE_ON_MAIN;
+# skip with [skip release] in the commit message). A tag pushed by hand
+# (any name, on main or release/*) also deploys; the latest wins.
+# Other branches and PRs never deploy.
 # A manual run on a tag redeploys it (e.g. roll back to an older release).
 #
 # Actions are pinned to full commit SHAs (tag in the comment); Dependabot
@@ -50,6 +53,7 @@ jobs:
     outputs:
       backend: ${{ steps.detect.outputs.backend }}
       release: ${{ steps.detect.outputs.release }}
+      auto_tag: ${{ steps.detect.outputs.auto_tag }}
       tag: ${{ steps.detect.outputs.tag }}
       deploy_backend: ${{ steps.detect.outputs.deploy_backend }}
       deploy_frontend: ${{ steps.detect.outputs.deploy_frontend }}
@@ -131,6 +135,18 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
       - run: ci/security/dependencies.sh
 
+  pr-branch:
+    name: PR source branch
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: ci/check-pr-branch.sh
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_REF: ${{ github.head_ref }}
+
   dependency-review:
     name: Security — dependency review (PR)
     if: github.event_name == 'pull_request'
@@ -148,10 +164,34 @@ jobs:
           fail-on-severity: high
           comment-summary-in-pr: on-failure
 
+  version:
+    name: Version tag (YY.MM.DD.NN)
+    needs: [plan, secrets, backend, frontend, audit]
+    if: needs.plan.outputs.auto_tag == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - id: tag
+        run: ci/create-version-tag.sh
+        env:
+          HEAD_SHA: ${{ github.sha }}
+
   deploy-backend:
     name: Deploy backend → Oracle VM
-    needs: [plan, secrets, backend, frontend, audit]
-    if: needs.plan.outputs.deploy_backend == 'true'
+    needs: [plan, secrets, backend, frontend, audit, version]
+    # Runs after every check passed and, for main pushes, after the version tag exists.
+    if: >-
+      !cancelled() && needs.plan.outputs.deploy_backend == 'true' &&
+      needs.secrets.result == 'success' && needs.backend.result == 'success' &&
+      needs.frontend.result == 'success' && needs.audit.result == 'success' &&
+      (needs.version.result == 'success' || needs.version.result == 'skipped')
     runs-on: ubuntu-latest
     timeout-minutes: 25
     environment:
@@ -183,15 +223,20 @@ jobs:
           VM_SSH_KEY_FILE: ${{ runner.temp }}/deploy_key
           VM_KNOWN_HOSTS_FILE: ${{ runner.temp }}/known_hosts
           DEPLOY_SHA: ${{ github.sha }}
-          RELEASE_TAG: ${{ needs.plan.outputs.tag }}
+          RELEASE_TAG: ${{ needs.version.outputs.tag || needs.plan.outputs.tag }}
       - name: Remove SSH credentials
         if: always()
         run: rm -f "$RUNNER_TEMP/deploy_key" "$RUNNER_TEMP/known_hosts"
 
   deploy-frontend:
     name: Deploy frontend → Vercel
-    needs: [plan, secrets, backend, frontend, audit]
-    if: needs.plan.outputs.deploy_frontend == 'true'
+    needs: [plan, secrets, backend, frontend, audit, version]
+    # Runs after every check passed and, for main pushes, after the version tag exists.
+    if: >-
+      !cancelled() && needs.plan.outputs.deploy_frontend == 'true' &&
+      needs.secrets.result == 'success' && needs.backend.result == 'success' &&
+      needs.frontend.result == 'success' && needs.audit.result == 'success' &&
+      (needs.version.result == 'success' || needs.version.result == 'skipped')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment:
@@ -210,11 +255,11 @@ jobs:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
-          RELEASE_TAG: ${{ needs.plan.outputs.tag }}
+          RELEASE_TAG: ${{ needs.version.outputs.tag || needs.plan.outputs.tag }}
 
   github-release:
     name: GitHub Release
-    needs: [plan, deploy-backend, deploy-frontend]
+    needs: [plan, version, deploy-backend, deploy-frontend]
     # Runs when the release deployed everything that was switched on.
     if: >-
       always() && needs.plan.outputs.release == 'true' &&
@@ -227,7 +272,7 @@ jobs:
       - name: Create release notes (skipped if the release already exists)
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.plan.outputs.tag }}
+          TAG: ${{ needs.version.outputs.tag || needs.plan.outputs.tag }}
         run: |
           if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "release $TAG already exists"
