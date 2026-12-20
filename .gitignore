@@ -46,3 +46,7 @@ KNOWLEDGE_NOTES.md
 /dist/
 /.cache/
 backend/.releases/
+
+# Documentation stays local: only the root README.md is published
+*.md
+!/README.md

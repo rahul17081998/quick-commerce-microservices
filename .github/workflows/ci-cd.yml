@@ -3,7 +3,7 @@
 #
 # This file only wires jobs together. Every step's logic lives in ci/
 # (runnable locally), and the switches live in deploy.config.
-# Full description: ci/README.md
+# Pipeline logic lives in ci/*.sh; switches in deploy.config
 #
 #   plan ──┬─ secrets ──────────────┐
 #          ├─ backend  (build+test) ├─▶ deploy (main, backend changed,
