@@ -48,7 +48,7 @@ jobs:
     outputs:
       backend: ${{ steps.diff.outputs.backend }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
       - id: diff
@@ -66,11 +66,12 @@ jobs:
   # ── CI: backend ──────────────────────────────────────────────────
   backend:
     name: Backend — build & test
+    needs: changes
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "21"
@@ -80,7 +81,10 @@ jobs:
         working-directory: backend
         run: mvn -B -q clean install
 
+      # The JARs (~1 GB) are only needed by the deploy job, so skip collecting
+      # and uploading them unless this run will actually deploy.
       - name: Collect service JARs
+        if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.changes.outputs.backend == 'true' && vars.DEPLOY_ENABLED == 'true' }}
         working-directory: backend
         run: |
           for jar in */target/*-SNAPSHOT.jar; do
@@ -89,11 +93,12 @@ jobs:
           done
           ls ../jars
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
+        if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.changes.outputs.backend == 'true' && vars.DEPLOY_ENABLED == 'true' }}
         with:
           name: service-jars
           path: jars/
-          retention-days: 3
+          retention-days: 1
 
   # ── CI: frontend ─────────────────────────────────────────────────
   frontend:
@@ -104,8 +109,8 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: "20"
           cache: npm
@@ -136,7 +141,7 @@ jobs:
       VM: ${{ secrets.VM_USER }}@${{ secrets.VM_HOST }}
       APP_DIR: ${{ vars.VM_APP_DIR || '~/quick-commerce-microservices' }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v5
         with:
           name: service-jars
           path: jars
