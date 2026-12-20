@@ -2,15 +2,18 @@
 # ─────────────────────────────────────────────────────────────────
 # ci/detect-changes.sh — decide what this pipeline run needs to do
 #
-# Releases are deployed from TAGS only. Branch pushes and PRs build,
-# test and security-check, but never deploy.
+# A run is a RELEASE (and deploys) in two cases:
 #
-# A run deploys only when ALL of these hold:
-#   1. it was started by pushing a tag (any name, e.g. v1.4.0,
-#      release-dec-2026, prod-fix), or by a manual run on a tag
-#      (redeploy / roll back to that tag)
-#   2. the tagged commit is on main or a release/* branch
-#   3. the component's switch in deploy.config is true
+#   A. Automatic: a push to main (direct commit or merged PR) when
+#      AUTO_RELEASE_ON_MAIN=true in deploy.config and the commit message
+#      does not contain [skip release]. After all checks pass, the run
+#      creates a date version tag YY.MM.DD.NN (ci/create-version-tag.sh)
+#      and deploys it.
+#   B. Manual tag: a pushed tag (any name, e.g. v1.4.0, prod-fix) or a
+#      manual run on a tag, whose commit is on main or a release/* branch.
+#
+# Other branch pushes and PRs build, test and security-check only.
+# Each part deploys only if its switch in deploy.config is true.
 #
 # "Latest tag wins": the tag just pushed is the newest one created, so it
 # is deployed. If several tags are pushed close together, the deploy jobs'
@@ -18,8 +21,9 @@
 #
 # Outputs:
 #   backend=true|false          backend-related files changed (informational)
-#   release=true|false          this run is a valid release (rules 1–2)
-#   tag=<name>                  the release tag (empty if not a release)
+#   release=true|false          this run is a release (case A or B)
+#   auto_tag=true|false         case A: the run must create the version tag
+#   tag=<name>                  case B: the pushed tag (empty otherwise)
 #   deploy_backend=true|false   release + BACKEND_DEPLOY_ENABLED=true
 #   deploy_frontend=true|false  release + FRONTEND_DEPLOY_ENABLED=true
 #
@@ -53,10 +57,20 @@ else
 fi
 log "backend=$backend ($why)"
 
-# ── Is this a valid release? ────────────────────────────────────
-release=false; tag=""; reason=""
-if [[ "$REF" != refs/tags/* ]]; then
-  reason="not a tag (${REF#refs/heads/}) — deploys happen only from tags"
+# ── Is this a release? ──────────────────────────────────────────
+release=false; auto_tag=false; tag=""; reason=""
+auto_enabled="$(read_config AUTO_RELEASE_ON_MAIN)"
+if [ "$REF" = "refs/heads/main" ] && [ "$EVENT_NAME" = "push" ]; then
+  if [ "$auto_enabled" != "true" ]; then
+    reason="push to main, but AUTO_RELEASE_ON_MAIN is not true in deploy.config"
+  elif git log -1 --format=%B "$HEAD_SHA" 2>/dev/null | grep -qiF '[skip release]'; then
+    reason="push to main with [skip release] in the commit message"
+  else
+    release=true; auto_tag=true
+    reason="push to main — a version tag YY.MM.DD.NN is created after the checks pass"
+  fi
+elif [[ "$REF" != refs/tags/* ]]; then
+  reason="not main or a tag (${REF#refs/heads/}) — no release"
 elif [ "$EVENT_NAME" = "pull_request" ]; then
   reason="pull requests never deploy"
 elif [ "${DELETED:-false}" = "true" ]; then
@@ -78,6 +92,7 @@ log "release=$release ($reason)"
 # ── Per-component switches ──────────────────────────────────────
 be_enabled="$(read_config BACKEND_DEPLOY_ENABLED)"
 fe_enabled="$(read_config FRONTEND_DEPLOY_ENABLED)"
+log "deploy.config: AUTO_RELEASE_ON_MAIN=${auto_enabled:-<missing>}"
 log "deploy.config: BACKEND_DEPLOY_ENABLED=${be_enabled:-<missing>} FRONTEND_DEPLOY_ENABLED=${fe_enabled:-<missing>}"
 
 decide() {  # decide <enabled-value> → true|false
@@ -89,6 +104,7 @@ log "deploy_backend=$deploy_backend deploy_frontend=$deploy_frontend"
 
 set_output backend         "$backend"
 set_output release         "$release"
+set_output auto_tag        "$auto_tag"
 set_output tag             "$tag"
 set_output deploy_backend  "$deploy_backend"
 set_output deploy_frontend "$deploy_frontend"
