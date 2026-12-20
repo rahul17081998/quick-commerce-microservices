@@ -106,7 +106,7 @@ check_mongodb() {
   # Prints one "step=value" line per step; any connection error goes to stderr
   out=$("$MONGOSH" "$MONGO_URI" --quiet --eval "
     const d = db.getSiblingDB('${dbname}');
-    const ins = d.connectivity_check.insertOne({ _id: '${id}', service: 'blinkit-clone', test: 'connectivity', timestamp: new Date() });
+    const ins = d.connectivity_check.insertOne({ _id: '${id}', service: 'quick-commerce-microservices', test: 'connectivity', timestamp: new Date() });
     print('insert=' + (ins.acknowledged ? 'ok' : 'fail'));
     const doc = d.connectivity_check.findOne({ _id: '${id}' });
     print('read=' + (doc ? doc.test : 'not_found'));
@@ -137,7 +137,7 @@ check_mongodb() {
 # ─────────────────────────────────────────────────────────────────
 check_redis() {
   local s="redis"
-  local key="infra:check:$(date +%s):$$" value="blinkit-connectivity-ok"
+  local key="infra:check:$(date +%s):$$" value="quickcommerce-connectivity-ok"
   local args="-h ${REDIS_HOST} -p ${REDIS_PORT}"
   # Upstash and other cloud Redis require TLS — detect by non-localhost host
   if [ "$REDIS_HOST" != "localhost" ] && [ "$REDIS_HOST" != "127.0.0.1" ]; then
@@ -174,8 +174,8 @@ check_redis() {
 # 3. KAFKA — produce a unique message, consume from ITS offset
 # ─────────────────────────────────────────────────────────────────
 check_kafka() {
-  local s="kafka" c="blinkit-kafka" topic="connectivity.test"
-  local msg="blinkit-infra-check-$(date +%s)-$$"
+  local s="kafka" c="quickcommerce-kafka" topic="connectivity.test"
+  local msg="quickcommerce-infra-check-$(date +%s)-$$"
 
   if ! is_running "$c"; then
     check "$s" "Kafka container running" fail "${c} not running; start infra first"
@@ -275,7 +275,7 @@ check_cloudinary() {
   # Unique public_id so parallel runs don't collide
   local ts pid sig resp url
   ts=$(date +%s)
-  pid="blinkit/infra_check/connectivity_test_${ts}_$$"
+  pid="quickcommerce/infra_check/connectivity_test_${ts}_$$"
   # Sign: SHA1 of "public_id=<id>&timestamp=<ts><api_secret>"
   sig=$(printf '%s' "public_id=${pid}&timestamp=${ts}${CLOUDINARY_API_SECRET}" | openssl dgst -sha1 -hex | awk '{print $NF}')
   resp=$(curl -s --max-time 15 -F "file=@${img}" -F "public_id=${pid}" -F "api_key=${CLOUDINARY_API_KEY}" \

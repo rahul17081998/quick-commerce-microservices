@@ -660,7 +660,7 @@ export default function ProfilePage() {
   };
 
   return (
-    <div className="min-h-screen bg-blinkit-bg">
+    <div className="min-h-screen bg-quickcommerce-bg">
       <Header />
 
       {modal && (

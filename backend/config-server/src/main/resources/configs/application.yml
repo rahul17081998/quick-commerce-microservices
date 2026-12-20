@@ -29,7 +29,7 @@ spring:
       key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
       value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
       properties:
-        spring.json.trusted.packages: "com.blinkit.*"
+        spring.json.trusted.packages: "com.quickcommerce.*"
 
 eureka:
   client:
@@ -59,7 +59,7 @@ springdoc:
 
 logging:
   level:
-    com.blinkit: DEBUG
+    com.quickcommerce: DEBUG
 
 internal:
   secret-key: ${INTERNAL_SECRET}

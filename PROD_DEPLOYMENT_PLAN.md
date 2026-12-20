@@ -1,4 +1,4 @@
-# Production Deployment Plan — Blinkit Clone
+# Production Deployment Plan — QuickCommerce Clone
 
 > Last updated: 2026-03-24
 
@@ -192,8 +192,8 @@ sudo usermod -aG docker ubuntu
 
 ```bash
 cd ~
-git clone https://github.com/rahul17081998/blinkit-clone.git
-cd blinkit-clone/backend
+git clone https://github.com/rahul17081998/quick-commerce-microservices.git
+cd quick-commerce-microservices/backend
 ```
 
 ### 2.6 Create `.env.prod`
@@ -239,7 +239,7 @@ openssl rand -base64 32
 ### 3.1 Build All JARs
 
 ```bash
-cd ~/blinkit-clone/backend
+cd ~/quick-commerce-microservices/backend
 mvn clean package -DskipTests -q
 echo "Build complete"
 ```
@@ -254,7 +254,7 @@ using `docker-compose.kafka-prod.yml` (Kafka + Zookeeper + Kafka UI, all bound t
 
 To start infra manually:
 ```bash
-cd ~/blinkit-clone/backend
+cd ~/quick-commerce-microservices/backend
 docker compose -f docker-compose.kafka-prod.yml up -d
 ```
 
@@ -313,20 +313,20 @@ Services started via `start-backend.sh` will die when the SSH session closes. Us
 ### 4.1 Create a systemd service
 
 ```bash
-sudo nano /etc/systemd/system/blinkit-backend.service
+sudo nano /etc/systemd/system/quickcommerce-backend.service
 ```
 
 ```ini
 [Unit]
-Description=Blinkit Clone Backend
+Description=QuickCommerce Clone Backend
 After=network.target docker.service
 
 [Service]
 Type=forking
 User=ubuntu
-WorkingDirectory=/home/ubuntu/blinkit-clone/backend
-ExecStart=/bin/bash /home/ubuntu/blinkit-clone/backend/start-backend.sh prod
-ExecStop=/bin/bash /home/ubuntu/blinkit-clone/backend/stop-backend.sh
+WorkingDirectory=/home/ubuntu/quick-commerce-microservices/backend
+ExecStart=/bin/bash /home/ubuntu/quick-commerce-microservices/backend/start-backend.sh prod
+ExecStop=/bin/bash /home/ubuntu/quick-commerce-microservices/backend/stop-backend.sh
 Restart=on-failure
 RestartSec=30
 
@@ -336,20 +336,20 @@ WantedBy=multi-user.target
 
 ```bash
 sudo systemctl daemon-reload
-sudo systemctl enable blinkit-backend
-sudo systemctl start blinkit-backend
+sudo systemctl enable quickcommerce-backend
+sudo systemctl start quickcommerce-backend
 
 # Check status
-sudo systemctl status blinkit-backend
+sudo systemctl status quickcommerce-backend
 ```
 
 ### 4.2 Auto-restart on crash
 
 The `Restart=on-failure` in the systemd unit handles this. Check logs:
 ```bash
-journalctl -u blinkit-backend -f
+journalctl -u quickcommerce-backend -f
 # or
-tail -f ~/blinkit-clone/backend/logs/api-gateway.log
+tail -f ~/quick-commerce-microservices/backend/logs/api-gateway.log
 ```
 
 ---
@@ -364,7 +364,7 @@ tail -f ~/blinkit-clone/backend/logs/api-gateway.log
 ### 5.2 Import project on Vercel
 
 1. Click **Add New → Project**
-2. Find `blinkit-clone` repo → click **Import**
+2. Find `quick-commerce-microservices` repo → click **Import**
 3. Configure:
 
 | Setting | Value |
@@ -423,14 +423,14 @@ PASSWORD_RESET_BASE_URL=https://blinkit-clone-psi-murex.vercel.app/reset-passwor
 Upload to Oracle VM:
 ```bash
 scp -i ~/Downloads/ssh-key-2026-03-24-2.key \
-  /Users/rahulkumar/Documents/mongoDb-springboot/blinkit-clone/backend/.env.prod \
-  ubuntu@140.238.244.245:~/blinkit-clone/backend/.env.prod
+  /Users/rahulkumar/Documents/mongoDb-springboot/quick-commerce-microservices/backend/.env.prod \
+  ubuntu@140.238.244.245:~/quick-commerce-microservices/backend/.env.prod
 ```
 
 Restart the gateway:
 ```bash
 ssh -i ~/Downloads/ssh-key-2026-03-24-2.key ubuntu@140.238.244.245 \
-  "pkill -f 'api-gateway'; sleep 2; cd ~/blinkit-clone/backend && source .env.prod && \
+  "pkill -f 'api-gateway'; sleep 2; cd ~/quick-commerce-microservices/backend && source .env.prod && \
    export SPRING_PROFILES_ACTIVE=prod && \
    nohup java -jar api-gateway/target/api-gateway-1.0.0-SNAPSHOT.jar \
    --spring.profiles.active=prod > logs/api-gateway.log 2>&1 & echo 'Gateway restarted'"
@@ -442,7 +442,7 @@ ssh -i ~/Downloads/ssh-key-2026-03-24-2.key ubuntu@140.238.244.245 \
 |-----|---------|
 | `https://blinkit-clone-psi-murex.vercel.app` | **Permanent production URL** — always use this |
 | `https://blinkit-clone-git-main-rahul17081998s-projects.vercel.app` | Permanent alias for `main` branch |
-| `https://blinkit-clone-xxxx.vercel.app` | Per-deployment preview — ignore these |
+| `https://quick-commerce-microservices-xxxx.vercel.app` | Per-deployment preview — ignore these |
 
 ### 5.6 Verify Frontend
 
@@ -501,7 +501,7 @@ chmod 400 ~/Downloads/ssh-key-2026-03-24-2.key
 
 ```bash
 # SSH in first, then:
-cd ~/blinkit-clone/backend
+cd ~/quick-commerce-microservices/backend
 bash start-backend.sh prod
 ```
 
@@ -528,7 +528,7 @@ Expected final output:
 ### Stop all services (Spring Boot + Docker)
 
 ```bash
-cd ~/blinkit-clone/backend
+cd ~/quick-commerce-microservices/backend
 bash stop-infra.sh
 ```
 
@@ -547,25 +547,25 @@ bash stop-backend.sh
 
 ```bash
 # All services at once (Ctrl+C to stop)
-tail -f ~/blinkit-clone/backend/logs/*.log
+tail -f ~/quick-commerce-microservices/backend/logs/*.log
 
 # One specific service
-tail -f ~/blinkit-clone/backend/logs/api-gateway.log
-tail -f ~/blinkit-clone/backend/logs/auth-service.log
-tail -f ~/blinkit-clone/backend/logs/order-service.log
+tail -f ~/quick-commerce-microservices/backend/logs/api-gateway.log
+tail -f ~/quick-commerce-microservices/backend/logs/auth-service.log
+tail -f ~/quick-commerce-microservices/backend/logs/order-service.log
 
 # Last 200 lines of a service (not live)
-tail -200 ~/blinkit-clone/backend/logs/payment-service.log
+tail -200 ~/quick-commerce-microservices/backend/logs/payment-service.log
 
 # Search logs for errors
-grep -i "error\|exception" ~/blinkit-clone/backend/logs/user-service.log | tail -50
+grep -i "error\|exception" ~/quick-commerce-microservices/backend/logs/user-service.log | tail -50
 ```
 
 ### Download all logs to local Mac
 
 Run this on your **local Mac:**
 ```bash
-scp -i ~/Downloads/ssh-key-2026-03-24-2.key "ubuntu@140.238.244.245:~/blinkit-clone/backend/logs/*.log" /Users/rahulkumar/Documents/mongoDb-springboot/blinkit-clone/backend/logs-prod/
+scp -i ~/Downloads/ssh-key-2026-03-24-2.key "ubuntu@140.238.244.245:~/quick-commerce-microservices/backend/logs/*.log" /Users/rahulkumar/Documents/mongoDb-springboot/quick-commerce-microservices/backend/logs-prod/
 ```
 
 > Make sure the local destination exists first: `mkdir -p .../backend/logs-prod`
@@ -608,21 +608,21 @@ done
 Example output:
 ```
 1092716 KB -                        ← Kafka broker (Docker/JVM)
-471028 KB - /home/ubuntu/blinkit-clone/backend/delivery-service/target/delivery-service-1.0.0-SNAPSHOT.jar
-470056 KB - /home/ubuntu/blinkit-clone/backend/cart-service/target/cart-service-1.0.0-SNAPSHOT.jar
-469412 KB - /home/ubuntu/blinkit-clone/backend/product-service/target/product-service-1.0.0-SNAPSHOT.jar
-466400 KB - /home/ubuntu/blinkit-clone/backend/order-service/target/order-service-1.0.0-SNAPSHOT.jar
-464656 KB - /home/ubuntu/blinkit-clone/backend/user-service/target/user-service-1.0.0-SNAPSHOT.jar
-457528 KB - /home/ubuntu/blinkit-clone/backend/payment-service/target/payment-service-1.0.0-SNAPSHOT.jar
-452136 KB - /home/ubuntu/blinkit-clone/backend/inventory-service/target/inventory-service-1.0.0-SNAPSHOT.jar
-449348 KB - /home/ubuntu/blinkit-clone/backend/auth-service/target/auth-service-1.0.0-SNAPSHOT.jar
-445920 KB - /home/ubuntu/blinkit-clone/backend/api-gateway/target/api-gateway-1.0.0-SNAPSHOT.jar
-434644 KB - /home/ubuntu/blinkit-clone/backend/notification-service/target/notification-service-1.0.0-SNAPSHOT.jar
-431176 KB - /home/ubuntu/blinkit-clone/backend/eureka-server/target/eureka-server-1.0.0-SNAPSHOT.jar
-393840 KB - /home/ubuntu/blinkit-clone/backend/coupon-service/target/coupon-service-1.0.0-SNAPSHOT.jar
+471028 KB - /home/ubuntu/quick-commerce-microservices/backend/delivery-service/target/delivery-service-1.0.0-SNAPSHOT.jar
+470056 KB - /home/ubuntu/quick-commerce-microservices/backend/cart-service/target/cart-service-1.0.0-SNAPSHOT.jar
+469412 KB - /home/ubuntu/quick-commerce-microservices/backend/product-service/target/product-service-1.0.0-SNAPSHOT.jar
+466400 KB - /home/ubuntu/quick-commerce-microservices/backend/order-service/target/order-service-1.0.0-SNAPSHOT.jar
+464656 KB - /home/ubuntu/quick-commerce-microservices/backend/user-service/target/user-service-1.0.0-SNAPSHOT.jar
+457528 KB - /home/ubuntu/quick-commerce-microservices/backend/payment-service/target/payment-service-1.0.0-SNAPSHOT.jar
+452136 KB - /home/ubuntu/quick-commerce-microservices/backend/inventory-service/target/inventory-service-1.0.0-SNAPSHOT.jar
+449348 KB - /home/ubuntu/quick-commerce-microservices/backend/auth-service/target/auth-service-1.0.0-SNAPSHOT.jar
+445920 KB - /home/ubuntu/quick-commerce-microservices/backend/api-gateway/target/api-gateway-1.0.0-SNAPSHOT.jar
+434644 KB - /home/ubuntu/quick-commerce-microservices/backend/notification-service/target/notification-service-1.0.0-SNAPSHOT.jar
+431176 KB - /home/ubuntu/quick-commerce-microservices/backend/eureka-server/target/eureka-server-1.0.0-SNAPSHOT.jar
+393840 KB - /home/ubuntu/quick-commerce-microservices/backend/coupon-service/target/coupon-service-1.0.0-SNAPSHOT.jar
 393012 KB -                         ← Zookeeper (Docker/JVM)
-362112 KB - /home/ubuntu/blinkit-clone/backend/review-service/target/review-service-1.0.0-SNAPSHOT.jar
-329824 KB - /home/ubuntu/blinkit-clone/backend/config-server/target/config-server-1.0.0-SNAPSHOT.jar
+362112 KB - /home/ubuntu/quick-commerce-microservices/backend/review-service/target/review-service-1.0.0-SNAPSHOT.jar
+329824 KB - /home/ubuntu/quick-commerce-microservices/backend/config-server/target/config-server-1.0.0-SNAPSHOT.jar
 135916 KB -                         ← Kafka UI (Docker/JVM)
 ```
 
@@ -661,7 +661,7 @@ curl -s http://localhost:8761/eureka/apps | grep -o '<name>[^<]*</name>'
 
 **Option A — Full restart (all services):**
 ```bash
-cd ~/blinkit-clone/backend
+cd ~/quick-commerce-microservices/backend
 bash stop-infra.sh            # stop everything
 git pull origin main          # get latest code
 mvn clean package -DskipTests -q   # rebuild all JARs (~5 min)
@@ -670,7 +670,7 @@ bash start-backend.sh prod    # start everything
 
 **Option B — Restart a single service after a fix:**
 ```bash
-cd ~/blinkit-clone/backend
+cd ~/quick-commerce-microservices/backend
 git pull origin main
 
 # Rebuild only the changed service
@@ -786,7 +786,7 @@ When you push new code:
 ssh -i ~/Downloads/ssh-key-2026-03-24-2.key ubuntu@140.238.244.245
 
 # Then on Oracle VM
-cd ~/blinkit-clone/backend
+cd ~/quick-commerce-microservices/backend
 git pull origin main
 
 # Rebuild changed service(s) only

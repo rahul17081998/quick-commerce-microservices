@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>BlinkIt — Home</title>
+  <title>QuickCommerce — Home</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
@@ -35,7 +35,7 @@
         <div class="w-8 h-8 bg-primary rounded-lg flex items-center justify-center">
           <span class="text-sm">🛒</span>
         </div>
-        <span class="font-bold text-dark text-lg">BlinkIt</span>
+        <span class="font-bold text-dark text-lg">QuickCommerce</span>
       </a>
 
       <!-- Location -->
@@ -205,11 +205,11 @@
         bar.classList.remove('hidden');
         document.getElementById('cartCount').textContent = totalItems + (totalItems === 1 ? ' item' : ' items');
         document.getElementById('cartTotal').textContent = '₹' + totalPrice;
-        localStorage.setItem('blinkitCart', JSON.stringify(cart));
+        localStorage.setItem('quickcommerceCart', JSON.stringify(cart));
       } else {
         badge.classList.add('hidden');
         bar.classList.add('hidden');
-        localStorage.removeItem('blinkitCart');
+        localStorage.removeItem('quickcommerceCart');
       }
     }
 
@@ -270,7 +270,7 @@
     }
 
     // Load saved cart from localStorage
-    const saved = localStorage.getItem('blinkitCart');
+    const saved = localStorage.getItem('quickcommerceCart');
     if (saved) {
       try { cart = JSON.parse(saved); } catch(e) {}
     }

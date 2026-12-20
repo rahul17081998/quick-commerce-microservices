@@ -1,4 +1,4 @@
-# Mock Bank Payment Plan — Blinkit Clone
+# Mock Bank Payment Plan — QuickCommerce Clone
 
 > **Why this exists:**
 > We don't have a real payment gateway (Razorpay) available. Instead, we simulate a bank:
@@ -354,7 +354,7 @@ All Feign clients inject `X-Internal-Secret` header via `FeignConfig`.
 
 | Event | Email |
 |-------|-------|
-| Wallet created (signup) | "Welcome! ₹10,000 added to your Blinkit wallet." |
+| Wallet created (signup) | "Welcome! ₹10,000 added to your QuickCommerce wallet." |
 | Payment success | "Payment of ₹X confirmed for order BLK-..." |
 | Payment failed | "Payment failed — insufficient balance. Please top up your wallet." |
 | Order confirmed | "Your order BLK-... is confirmed and being packed!" |

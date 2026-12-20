@@ -1,4 +1,4 @@
-# Monitoring Implementation — Blinkit Clone
+# Monitoring Implementation — QuickCommerce Clone
 
 > **Status: Fully Implemented ✅**
 > Last updated: 2026-03-26
@@ -60,7 +60,7 @@ Spring Boot Services (15)
 | Module | `backend/metrics-exporter/` |
 | Port | `8092` |
 | Spring app name | `metrics-exporter` |
-| Package | `com.blinkit.metricsexporter` |
+| Package | `com.quickcommerce.metricsexporter` |
 | Config file | `config-server/configs/metrics-exporter.yml` |
 
 ### How it works
@@ -92,9 +92,9 @@ MetricsController → MetricsService.collectAllMetrics()
 
 | Metric | Description |
 |--------|-------------|
-| `blinkit_delivery_partners_available` | Partners ready for assignment |
-| `blinkit_delivery_partners_unavailable` | Partners currently on a delivery |
-| `blinkit_delivery_partners_total` | All active registered partners |
+| `quickcommerce_delivery_partners_available` | Partners ready for assignment |
+| `quickcommerce_delivery_partners_unavailable` | Partners currently on a delivery |
+| `quickcommerce_delivery_partners_total` | All active registered partners |
 
 Source: `delivery_db.delivery_partners`
 
@@ -104,10 +104,10 @@ Source: `delivery_db.delivery_partners`
 
 | Metric | Description |
 |--------|-------------|
-| `blinkit_orders_pending` | Orders waiting to be confirmed |
-| `blinkit_orders_confirmed` | Orders confirmed and in progress |
-| `blinkit_orders_delivered` | Orders successfully delivered |
-| `blinkit_orders_cancelled` | Orders cancelled |
+| `quickcommerce_orders_pending` | Orders waiting to be confirmed |
+| `quickcommerce_orders_confirmed` | Orders confirmed and in progress |
+| `quickcommerce_orders_delivered` | Orders successfully delivered |
+| `quickcommerce_orders_cancelled` | Orders cancelled |
 
 Source: `order_db.orders`
 
@@ -115,7 +115,7 @@ Source: `order_db.orders`
 
 ### Order Info Metric (Info Pattern)
 
-**Metric:** `blinkit_order_info` — value always `1.0`, all fields stored as tags.
+**Metric:** `quickcommerce_order_info` — value always `1.0`, all fields stored as tags.
 
 | Tag | Example | Description |
 |-----|---------|-------------|
@@ -137,8 +137,8 @@ Source: `order_db.orders`
 
 | Metric | Description |
 |--------|-------------|
-| `blinkit_inventory_low_stock` | Products with `availableQty` between 1 and threshold |
-| `blinkit_inventory_out_of_stock` | Products with `availableQty = 0` |
+| `quickcommerce_inventory_low_stock` | Products with `availableQty` between 1 and threshold |
+| `quickcommerce_inventory_out_of_stock` | Products with `availableQty = 0` |
 
 Source: `inventory_db.stock`
 
@@ -146,7 +146,7 @@ Source: `inventory_db.stock`
 
 ### Inventory Info Metric (Info Pattern)
 
-**Metric:** `blinkit_inventory` — value always `1.0`, all fields stored as tags.
+**Metric:** `quickcommerce_inventory` — value always `1.0`, all fields stored as tags.
 
 | Tag | Example | Description |
 |-----|---------|-------------|
@@ -185,9 +185,9 @@ Shows only products needing attention: out of stock, low stock, or admin-disable
 
 | Metric | Labels | Description |
 |--------|--------|-------------|
-| `blinkit_infra_status` | `component` | `1` = Healthy, `0` = Failing |
-| `blinkit_infra_response_ms` | `component` | Response time of last health check (ms) |
-| `blinkit_infra` | `component, status, response_ms, last_checked, error` | Info metric → Grafana table |
+| `quickcommerce_infra_status` | `component` | `1` = Healthy, `0` = Failing |
+| `quickcommerce_infra_response_ms` | `component` | Response time of last health check (ms) |
+| `quickcommerce_infra` | `component, status, response_ms, last_checked, error` | Info metric → Grafana table |
 
 ### Resilience — metrics-exporter stays up even if infra goes down
 
@@ -207,11 +207,11 @@ Shows only products needing attention: out of stock, low stock, or admin-disable
 
 | Dashboard | File | Description |
 |-----------|------|-------------|
-| Blinkit — Custom Business Metrics (Stage 3) | `blinkit-stage3-custom.json` | **Main unified dashboard** |
-| Blinkit — System Resources & Configuration | `blinkit-system.json` | Host + JVM resource panels |
-| Blinkit — Stage 2: All Services Overview | `blinkit-stage2.json` | Per-service traffic & resource tables |
-| Blinkit — Stage 1: user-service Metrics | `blinkit-stage1.json` | Original single-service dashboard |
-| Blinkit — Mac System Resources | `blinkit-mac-system.json` | Mac-specific host metrics |
+| QuickCommerce — Custom Business Metrics (Stage 3) | `quickcommerce-stage3-custom.json` | **Main unified dashboard** |
+| QuickCommerce — System Resources & Configuration | `quickcommerce-system.json` | Host + JVM resource panels |
+| QuickCommerce — Stage 2: All Services Overview | `quickcommerce-stage2.json` | Per-service traffic & resource tables |
+| QuickCommerce — Stage 1: user-service Metrics | `quickcommerce-stage1.json` | Original single-service dashboard |
+| QuickCommerce — Mac System Resources | `quickcommerce-mac-system.json` | Mac-specific host metrics |
 
 ### Stage 3 Dashboard — Panel Layout
 
@@ -263,8 +263,8 @@ All SMTP credentials come from `.env.dev` — nothing hardcoded in config files.
 
 | Rule | UID | Fires after | Condition |
 |------|-----|-------------|-----------|
-| Infrastructure Component Down | `infra-comp-down-v2` | 1 min | Any single component `blinkit_infra_status < 1` |
-| Blinkit Infrastructure Degraded | `infra-overall-down-v2` | 2 min | OVERALL `blinkit_infra_status < 1` |
+| Infrastructure Component Down | `infra-comp-down-v2` | 1 min | Any single component `quickcommerce_infra_status < 1` |
+| QuickCommerce Infrastructure Degraded | `infra-overall-down-v2` | 2 min | OVERALL `quickcommerce_infra_status < 1` |
 
 **Notification policy:** group by `alertname + component`, repeat every 2h while firing.
 **Recovery emails:** sent automatically when alert resolves.

@@ -1,4 +1,4 @@
-# Blinkit Clone — Infrastructure Guide
+# QuickCommerce Clone — Infrastructure Guide
 
 > Covers every infrastructure component: what it is, why it exists, how it fits into the system, and how to start/stop everything.
 
@@ -24,13 +24,13 @@
 
 | Container | Port | Technology | Purpose |
 |---|---|---|---|
-| `blinkit-redis` | 6379 | Redis | Token storage, OTP, rate limiting, cart |
-| `blinkit-redis-ui` | 9191 | Redis Commander | Browser UI to inspect Redis keys |
-| `blinkit-zookeeper` | 2181 | Zookeeper | Internal coordinator for Kafka |
-| `blinkit-kafka` | 9092 | Apache Kafka | Async event bus between services |
-| `blinkit-kafka-ui` | 9093 | Kafka UI (Provectus) | Browser UI to browse topics + messages |
+| `quickcommerce-redis` | 6379 | Redis | Token storage, OTP, rate limiting, cart |
+| `quickcommerce-redis-ui` | 9191 | Redis Commander | Browser UI to inspect Redis keys |
+| `quickcommerce-zookeeper` | 2181 | Zookeeper | Internal coordinator for Kafka |
+| `quickcommerce-kafka` | 9092 | Apache Kafka | Async event bus between services |
+| `quickcommerce-kafka-ui` | 9093 | Kafka UI (Provectus) | Browser UI to browse topics + messages |
 
-All containers are defined in `backend/docker-compose.infra.yml` and run on a shared Docker bridge network (`blinkit-network`).
+All containers are defined in `backend/docker-compose.infra.yml` and run on a shared Docker bridge network (`quickcommerce-network`).
 
 **Container runtime on macOS:** Colima (NOT Docker Desktop).
 
@@ -83,7 +83,7 @@ An in-memory key-value store. All reads and writes happen in under 1ms because d
 | Auto-expiring keys | Needs TTL index + background cron | Native TTL — key deletes itself |
 | Atomic counters (rate limiting) | Not suitable at this speed | Built-in atomic INCR |
 
-### How Blinkit uses Redis
+### How QuickCommerce uses Redis
 
 | Key Pattern | Value | TTL | Set by | Used by |
 |---|---|---|---|---|
@@ -144,7 +144,7 @@ auth-service → publishes to Kafka → returns 201 to client immediately
 ```
 If notification-service restarts, Kafka replays any missed events automatically.
 
-### Kafka topics in Blinkit
+### Kafka topics in QuickCommerce
 
 | Topic | Published by | Consumed by | Triggered by |
 |---|---|---|---|
@@ -225,7 +225,7 @@ Ensures Colima and all Docker infra containers are up and healthy. Called automa
 
 **What it does (in order):**
 1. Checks `docker info` → if Docker is unreachable, runs `colima start` and waits up to 40s for the Docker socket
-2. Checks if `blinkit-redis` and `blinkit-kafka` containers are running → if not, runs `docker compose up -d`
+2. Checks if `quickcommerce-redis` and `quickcommerce-kafka` containers are running → if not, runs `docker compose up -d`
 3. Detects if Kafka exited immediately (NodeExistsException) → auto-runs `down -v` + `up -d` for a clean restart
 4. Waits for Redis to be `healthy` via `docker inspect` (up to 40s)
 5. Waits for Kafka to be `healthy` via `docker inspect` (up to 60s)
@@ -361,10 +361,10 @@ docker compose -f docker-compose.infra.yml up -d
 ### Redis connectivity check fails
 ```bash
 # Check if container is running
-docker ps | grep blinkit-redis
+docker ps | grep quickcommerce-redis
 
 # Check container logs
-docker logs blinkit-redis
+docker logs quickcommerce-redis
 
 # Test manually
 redis-cli -a localpassword ping   # should return PONG

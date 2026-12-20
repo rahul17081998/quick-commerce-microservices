@@ -2,13 +2,13 @@ services:
 
   prometheus:
     image: prom/prometheus:v2.51.2
-    container_name: blinkit-prometheus
+    container_name: quickcommerce-prometheus
     restart: unless-stopped
     ports:
       - "9090:9090"
     volumes:
       - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
-      # Recording rules that compute blinkit_infra_status / blinkit_infra_response_ms
+      # Recording rules that compute quickcommerce_infra_status / quickcommerce_infra_response_ms
       # (referenced by rule_files in prometheus.yml). Without this mount the infra
       # health series never load and infra alerts can't fire.
       - ./prometheus-rules.yml:/etc/prometheus/prometheus-rules.yml:ro
@@ -25,7 +25,7 @@ services:
 
   grafana:
     image: grafana/grafana:10.4.2
-    container_name: blinkit-grafana
+    container_name: quickcommerce-grafana
     restart: unless-stopped
     ports:
       - "3000:3000"
@@ -40,7 +40,7 @@ services:
       - GF_SMTP_USER=${SMTP_USERNAME}
       - GF_SMTP_PASSWORD=${SMTP_PASSWORD}
       - GF_SMTP_FROM_ADDRESS=${SMTP_USERNAME}
-      - GF_SMTP_FROM_NAME=Blinkit Monitoring
+      - GF_SMTP_FROM_NAME=QuickCommerce Monitoring
       - GF_SMTP_STARTTLS_POLICY=MandatoryStartTLS
       - GF_ALERTING_ENABLED=false
       - GF_UNIFIED_ALERTING_ENABLED=true
@@ -64,7 +64,7 @@ services:
 
   kafka-exporter:
     image: danielqsj/kafka-exporter:latest
-    container_name: blinkit-kafka-exporter
+    container_name: quickcommerce-kafka-exporter
     restart: unless-stopped
     ports:
       - "9308:9308"
@@ -75,11 +75,11 @@ services:
                                        # causing "No data" in Grafana panels on healthy environments
     networks:
       - monitoring                    # Prometheus can resolve kafka-exporter:9308
-      - backend_blinkit-network       # so 'kafka' hostname resolves
+      - backend_quickcommerce-network       # so 'kafka' hostname resolves
 
   node-exporter:
     image: prom/node-exporter:v1.7.0
-    container_name: blinkit-node-exporter
+    container_name: quickcommerce-node-exporter
     restart: unless-stopped
     ports:
       - "9100:9100"
@@ -97,11 +97,11 @@ services:
 
   # ── MongoDB Exporter — Atlas connectivity health ───────────────────────────
   # Exports mongodb_up=1 (healthy) / 0 (unreachable). prometheus-rules.yml maps
-  # this to blinkit_infra_status{component="MONGODB"}.
+  # this to quickcommerce_infra_status{component="MONGODB"}.
   # MONGO_URI is sourced from the host shell (start.sh exports it from .env.prod).
   mongodb-exporter:
     image: percona/mongodb_exporter:0.40.0
-    container_name: blinkit-mongodb-exporter
+    container_name: quickcommerce-mongodb-exporter
     restart: unless-stopped
     ports:
       - "9216:9216"
@@ -120,12 +120,12 @@ services:
 
   # ── Redis Exporter — Upstash (cloud) connectivity health ───────────────────
   # Exports redis_up=1 (healthy) / 0 (unreachable). prometheus-rules.yml maps this
-  # to blinkit_infra_status{component="REDIS"}.
+  # to quickcommerce_infra_status{component="REDIS"}.
   # Prod Redis is Upstash — TLS required, so REDIS_ADDR uses the rediss:// scheme.
   # REDIS_HOST/PORT/PASSWORD are sourced from the host shell (start.sh exports .env.prod).
   redis-exporter:
     image: oliver006/redis_exporter:v1.59.0
-    container_name: blinkit-redis-exporter
+    container_name: quickcommerce-redis-exporter
     restart: unless-stopped
     ports:
       - "9121:9121"
@@ -140,7 +140,7 @@ services:
   # the endpoint responded. prometheus-rules.yml maps it to component="CDN".
   blackbox-exporter:
     image: prom/blackbox-exporter:v0.25.0
-    container_name: blinkit-blackbox-exporter
+    container_name: quickcommerce-blackbox-exporter
     restart: unless-stopped
     ports:
       - "9115:9115"
@@ -156,5 +156,5 @@ volumes:
 networks:
   monitoring:
     driver: bridge
-  backend_blinkit-network:
+  backend_quickcommerce-network:
     external: true                     # created by docker-compose.infra.yml

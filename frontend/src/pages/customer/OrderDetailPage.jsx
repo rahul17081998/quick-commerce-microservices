@@ -223,7 +223,7 @@ export default function OrderDetailPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-blinkit-bg">
+      <div className="min-h-screen bg-quickcommerce-bg">
         <Header />
         <div className="max-w-2xl mx-auto px-4 py-6 space-y-3 animate-pulse">
           <div className="h-36 bg-white rounded-2xl" />
@@ -236,7 +236,7 @@ export default function OrderDetailPage() {
 
   if (!order) {
     return (
-      <div className="min-h-screen bg-blinkit-bg">
+      <div className="min-h-screen bg-quickcommerce-bg">
         <Header />
         <div className="text-center py-20 text-gray-400">
           <p>Order not found</p>
@@ -256,7 +256,7 @@ export default function OrderDetailPage() {
   });
 
   return (
-    <div className="min-h-screen bg-blinkit-bg">
+    <div className="min-h-screen bg-quickcommerce-bg">
       <Header />
       <main className="max-w-2xl mx-auto px-4 py-4 pb-24 space-y-4">
 

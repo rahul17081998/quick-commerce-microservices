@@ -7,7 +7,7 @@
 # ──────────────────────────────────────────────────────────────────
 
 networks:
-  blinkit-network:
+  quickcommerce-network:
     driver: bridge
 
 volumes:
@@ -21,8 +21,8 @@ services:
   # ── Zookeeper (required by Kafka) ───────────────────────────────
   zookeeper:
     image: confluentinc/cp-zookeeper:7.6.0
-    container_name: blinkit-zookeeper
-    networks: [blinkit-network]
+    container_name: quickcommerce-zookeeper
+    networks: [quickcommerce-network]
     ports:
       - "2181:2181"
     environment:
@@ -45,8 +45,8 @@ services:
   # ── Kafka Broker ─────────────────────────────────────────────────
   kafka:
     image: confluentinc/cp-kafka:7.6.0
-    container_name: blinkit-kafka
-    networks: [blinkit-network]
+    container_name: quickcommerce-kafka
+    networks: [quickcommerce-network]
     ports:
       - "9092:9092"           # host machine uses localhost:9092
     depends_on:
@@ -74,22 +74,22 @@ services:
   # Browse topics, messages, consumer groups at localhost:9093
   kafka-ui:
     image: provectuslabs/kafka-ui:latest
-    container_name: blinkit-kafka-ui
-    networks: [blinkit-network]
+    container_name: quickcommerce-kafka-ui
+    networks: [quickcommerce-network]
     ports:
       - "9093:8080"
     depends_on:
       kafka:
         condition: service_healthy
     environment:
-      KAFKA_CLUSTERS_0_NAME: blinkit-local
+      KAFKA_CLUSTERS_0_NAME: quickcommerce-local
       KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:29092
 
   # ── Redis ─────────────────────────────────────────────────────────
   redis:
     image: redis:7-alpine
-    container_name: blinkit-redis
-    networks: [blinkit-network]
+    container_name: quickcommerce-redis
+    networks: [quickcommerce-network]
     ports:
       - "6379:6379"
     command: >
@@ -113,8 +113,8 @@ services:
     # Image is published for amd64 only — runs under emulation on Apple Silicon.
     # Declaring the platform explicitly silences the platform-mismatch warning.
     platform: linux/amd64
-    container_name: blinkit-redis-ui
-    networks: [blinkit-network]
+    container_name: quickcommerce-redis-ui
+    networks: [quickcommerce-network]
     ports:
       - "9191:8081"
     depends_on:

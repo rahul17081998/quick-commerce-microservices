@@ -64,7 +64,7 @@ export default function Header() {
           <div className="w-8 h-8 bg-primary rounded-lg flex items-center justify-center">
             <span className="text-dark font-black text-base">B</span>
           </div>
-          <span className="text-lg font-black text-dark hidden sm:block">blinkit</span>
+          <span className="text-lg font-black text-dark hidden sm:block">quickcommerce</span>
         </Link>
 
         {/* Delivery location */}

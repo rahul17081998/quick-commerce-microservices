@@ -178,7 +178,7 @@ export default function ProductDetailPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-blinkit-bg">
+      <div className="min-h-screen bg-quickcommerce-bg">
         <Header />
         <div className="max-w-2xl mx-auto px-4 py-6 animate-pulse space-y-4">
           <div className="aspect-square bg-gray-200 rounded-2xl" />
@@ -191,7 +191,7 @@ export default function ProductDetailPage() {
 
   if (!product) {
     return (
-      <div className="min-h-screen bg-blinkit-bg">
+      <div className="min-h-screen bg-quickcommerce-bg">
         <Header />
         <div className="text-center py-20 text-gray-400">
           <p className="text-4xl mb-3">😕</p>
@@ -212,7 +212,7 @@ export default function ProductDetailPage() {
   const inStock = product.isAvailable && stockQty > 0;
 
   return (
-    <div className="min-h-screen bg-blinkit-bg">
+    <div className="min-h-screen bg-quickcommerce-bg">
       <Header />
 
       <main className="max-w-2xl mx-auto px-4 py-4 pb-24">

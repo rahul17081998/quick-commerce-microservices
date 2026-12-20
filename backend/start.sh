@@ -1,6 +1,6 @@
 #!/bin/bash
 # ─────────────────────────────────────────────────────────────────
-# start.sh — Start the Blinkit backend: infrastructure + services
+# start.sh — Start the QuickCommerce backend: infrastructure + services
 #
 # Usage:  ./start.sh <dev|prod> [all|infra|backend]
 #   all      (default) Colima/Docker infra + monitoring, connectivity
@@ -157,8 +157,8 @@ start_infra() {
   fi
 
   KAFKA_UP=""; REDIS_UP=""
-  is_running blinkit-kafka && KAFKA_UP=1
-  if [ "$PROFILE" = "prod" ] || is_running blinkit-redis; then
+  is_running quickcommerce-kafka && KAFKA_UP=1
+  if [ "$PROFILE" = "prod" ] || is_running quickcommerce-redis; then
     REDIS_UP=1   # prod: Redis is Upstash, nothing local to check
   fi
 
@@ -174,7 +174,7 @@ start_infra() {
     # That registration expires with the old Zookeeper session (~18s), so a
     # delayed retry usually fixes it with NO data loss.
     sleep 3
-    if ! is_running blinkit-kafka; then
+    if ! is_running quickcommerce-kafka; then
       log_warn "kafka" "Kafka broker not running, retrying in 20s"
       sleep 20
       UP_OUTPUT=$($COMPOSE_CMD up -d $INFRA_SERVICES 2>&1)
@@ -182,9 +182,9 @@ start_infra() {
     fi
 
     # Still failing → reset ONLY Kafka + Zookeeper data. Redis data and the
-    # blinkit-network are kept (no `down -v`), so monitoring containers keep
+    # quickcommerce-network are kept (no `down -v`), so monitoring containers keep
     # a valid network reference.
-    if ! is_running blinkit-kafka; then
+    if ! is_running quickcommerce-kafka; then
       log_warn "kafka" "Retry failed, resetting Kafka and Zookeeper volumes"
       log_output WARN "kafka" "$UP_OUTPUT"
       $COMPOSE_CMD rm -sf kafka-ui kafka zookeeper >/dev/null 2>&1
@@ -200,22 +200,22 @@ start_infra() {
 
   # ── Step 3: Wait for Redis (dev only) + Kafka to be healthy ─────
   if [ "$PROFILE" != "prod" ]; then
-    if ! wait_until "redis" "Redis health check" 40 is_healthy blinkit-redis; then
-      log_error "redis" "Check logs: docker logs blinkit-redis"
+    if ! wait_until "redis" "Redis health check" 40 is_healthy quickcommerce-redis; then
+      log_error "redis" "Check logs: docker logs quickcommerce-redis"
       return 1
     fi
   fi
 
-  if ! wait_until "kafka" "Kafka health check" 60 is_healthy blinkit-kafka; then
+  if ! wait_until "kafka" "Kafka health check" 60 is_healthy quickcommerce-kafka; then
     log_output ERROR "kafka" "$UP_OUTPUT"
-    log_error "kafka" "Check logs: docker logs --tail 30 blinkit-kafka"
+    log_error "kafka" "Check logs: docker logs --tail 30 quickcommerce-kafka"
     log_error "kafka" "Clean reset (deletes Kafka topics/messages): docker compose -f docker-compose.infra.yml rm -sf kafka-ui kafka zookeeper && docker volume rm ${COMPOSE_PROJECT}_kafka-data ${COMPOSE_PROJECT}_zookeeper-data ${COMPOSE_PROJECT}_zookeeper-log"
     return 1
   fi
 
   # ── Step 4: (Re)start monitoring stack ──────────────────────────
   # Always restarted (down then up) so monitoring containers reconnect
-  # to the current backend_blinkit-network.
+  # to the current backend_quickcommerce-network.
   if [ "$PROFILE" = "prod" ] && [ -f "$SCRIPT_DIR/docker-compose.monitoring.prod.yml" ]; then
     MONITORING_COMPOSE="$SCRIPT_DIR/docker-compose.monitoring.prod.yml"
   elif [ -f "$SCRIPT_DIR/docker-compose.monitoring.yml" ]; then

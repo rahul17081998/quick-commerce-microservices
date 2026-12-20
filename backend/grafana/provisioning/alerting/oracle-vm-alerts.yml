@@ -4,14 +4,14 @@ apiVersion: 1
 # Fires when CPU / RAM / Disk exceed 80% on the Oracle VM for more than 5 minutes.
 # Also fires when monthly outbound traffic exceeds 80% of the 10 TB free tier limit.
 #
-# Contact point (blinkit-email) and root notification policy are defined in
+# Contact point (quickcommerce-email) and root notification policy are defined in
 # infra-alerts.yml — this file only adds alert rules.
 # All credentials come from .env.dev via env_file in docker-compose.monitoring.yml.
 
 groups:
   - orgId: 1
     name: oracle-vm-resources
-    folder: Blinkit Alerts
+    folder: QuickCommerce Alerts
     interval: 1m
 
     rules:

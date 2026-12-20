@@ -1,4 +1,4 @@
-# Blinkit Clone — React UI Plan
+# QuickCommerce Clone — React UI Plan
 
 > **Stack:** React 18 + Vite + React Router v6 + Zustand + Axios + Tailwind CSS
 > **Architecture:** Customer App + Admin Panel (same Vite project, role-gated routes)
@@ -40,9 +40,9 @@
 | Icons | lucide-react | Consistent icon set |
 | Date | date-fns | Lightweight date formatting |
 
-**Color Palette (Blinkit brand):**
+**Color Palette (QuickCommerce brand):**
 ```
-Primary:    #F8C200   Blinkit Yellow
+Primary:    #F8C200   QuickCommerce Yellow
 Dark:       #0C0F0A   Near Black
 Success:    #22C55E   Green
 Error:      #EF4444   Red
@@ -60,7 +60,7 @@ Muted:      #6B7280   Grey
 ```
 frontend/
 ├── public/
-│   └── blinkit-logo.svg
+│   └── quickcommerce-logo.svg
 ├── src/
 │   ├── api/                        ← Axios instances + typed API functions
 │   │   ├── axios.js                ← Axios instance (base URL, interceptors)
@@ -295,7 +295,7 @@ frontend/
 
 ```
 ┌──────────────────────────────────────────────────────┐
-│              🟡 BlinkIt                              │
+│              🟡 QuickCommerce                              │
 │         Delivery in 10 minutes                       │
 ├──────────────────────────────────────────────────────┤
 │                                                      │
@@ -545,7 +545,7 @@ _(unchanged from original plan — already well designed)_
 ├──────────────────────────────────────────────────────┤
 │  2. PAYMENT METHOD                                   │
 │  ┌──────────────────────────────────────────────┐    │
-│  │ 💰 Blinkit Wallet                            │    │
+│  │ 💰 QuickCommerce Wallet                            │    │
 │  │    Available Balance: ₹9,464.00              │    │
 │  │    Wallet will be debited on order placement │    │
 │  └──────────────────────────────────────────────┘    │
@@ -711,7 +711,7 @@ _(unchanged from original plan — already well designed)_
 ### Admin Layout
 ```
 ┌─────────────────────────────────────────────────────────┐
-│  🟡 BlinkIt Admin                   👤 Admin  [Logout]   │
+│  🟡 QuickCommerce Admin                   👤 Admin  [Logout]   │
 ├───────────────┬─────────────────────────────────────────┤
 │  SIDEBAR      │  CONTENT AREA                            │
 │               │                                          │
@@ -894,9 +894,9 @@ Logout:
 **Goal:** Project boots, can log in with real backend, protected routes work, role-based redirect.
 
 **Setup tasks:**
-- [ ] `npm create vite@latest frontend -- --template react` inside blinkit-clone/
+- [ ] `npm create vite@latest frontend -- --template react` inside quick-commerce-microservices/
 - [ ] Install: `tailwindcss`, `react-router-dom`, `zustand`, `axios`, `react-hook-form`, `zod`, `react-hot-toast`, `lucide-react`
-- [ ] Tailwind config with Blinkit yellow `#F8C200` as `primary`
+- [ ] Tailwind config with QuickCommerce yellow `#F8C200` as `primary`
 - [ ] Axios instance (`src/api/axios.js`) — base URL `http://localhost:8080`, auth interceptor, auto-refresh on 401
 - [ ] `authStore` (Zustand) — userId, email, role, accessToken (memory), refreshToken (localStorage)
 - [ ] `ProtectedRoute` — redirects to `/login` if not authenticated

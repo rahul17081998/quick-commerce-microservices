@@ -1,7 +1,7 @@
 apiVersion: 1
 
 providers:
-  - name: blinkit
+  - name: quickcommerce
     type: file
     disableDeletion: false
     updateIntervalSeconds: 30
