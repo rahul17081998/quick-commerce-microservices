@@ -2,7 +2,7 @@
 # ─────────────────────────────────────────────────────────────────
 # start.sh — Start the QuickCommerce backend: infrastructure + services
 #
-# Usage:  ./start.sh <dev|prod> [all|infra|backend]
+# Usage:  ./scripts/start.sh <dev|prod> [all|infra|backend]
 #   all      (default) Colima/Docker infra + monitoring, connectivity
 #            check, then all Spring Boot services
 #   infra    only Colima/Docker infra + monitoring
@@ -12,16 +12,18 @@
 #   dev  → loads .env.dev, full infra (Kafka + local Redis + UIs)
 #   prod → loads .env.prod, Kafka only (Redis = Upstash cloud)
 #
-# Stop:   ./stop.sh <dev|prod> [all|backend|infra]
+# Stop:   ./scripts/stop.sh <dev|prod> [all|backend|infra]
 # macOS uses Colima as the Docker runtime; on Linux the Docker daemon
 # is assumed to be running (systemd service).
 # Logging: central logger in logger.sh
 # ─────────────────────────────────────────────────────────────────
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-LOG_DIR="$SCRIPT_DIR/logs"
-JAR_DIR="$SCRIPT_DIR"
-PID_FILE="$SCRIPT_DIR/.pids"
+BACKEND_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"   # backend/: compose files, .env, logs, service JARs
+cd "$BACKEND_DIR"   # services load .env relative to the working directory
+LOG_DIR="$BACKEND_DIR/logs"
+JAR_DIR="$BACKEND_DIR"
+PID_FILE="$BACKEND_DIR/.pids"
 
 # Central logger (log_info / log_warn / log_error ...)
 LOG_APP="start"; . "$SCRIPT_DIR/logger.sh"
@@ -39,13 +41,13 @@ export SPRING_PROFILES_ACTIVE="$PROFILE"
 log_info "startup" "Starting with profile '$PROFILE', scope '$SCOPE'"
 
 # ── Load profile env file (used by services and the monitoring stack) ──
-ENV_FILE="$SCRIPT_DIR/.env.$PROFILE"
+ENV_FILE="$BACKEND_DIR/.env.$PROFILE"
 if [ -f "$ENV_FILE" ]; then
   set -o allexport; source "$ENV_FILE"; set +o allexport
   log_info "startup" "Loaded $(basename "$ENV_FILE")"
-elif [ -f "$SCRIPT_DIR/.env" ]; then
+elif [ -f "$BACKEND_DIR/.env" ]; then
   # fallback to .env for backward compatibility
-  set -o allexport; source "$SCRIPT_DIR/.env"; set +o allexport
+  set -o allexport; source "$BACKEND_DIR/.env"; set +o allexport
   log_warn "startup" ".env.$PROFILE not found; falling back to .env"
 else
   log_error "startup" "No env file found. Expected: $ENV_FILE"
@@ -83,7 +85,7 @@ start_infra() {
 
   # Compose project name = directory of the compose files → volume names
   # are "<project>_kafka-data" etc. Used for the targeted Kafka reset below.
-  COMPOSE_PROJECT="$(basename "$SCRIPT_DIR" | tr '[:upper:]' '[:lower:]')"
+  COMPOSE_PROJECT="$(basename "$BACKEND_DIR" | tr '[:upper:]' '[:lower:]')"
 
   # ── Step 1: Ensure Docker is reachable ──────────────────────────
   OS="$(uname -s)"
@@ -144,14 +146,14 @@ start_infra() {
   #       no local Redis). docker-compose.infra.prod.yml binds ports to 127.0.0.1.
   # dev:  full infra (Kafka + local Redis + UIs)
   if [ "$PROFILE" = "prod" ]; then
-    COMPOSE_CMD="$DC -f $SCRIPT_DIR/docker-compose.infra.yml"
-    if [ -f "$SCRIPT_DIR/docker-compose.infra.prod.yml" ]; then
-      COMPOSE_CMD="$COMPOSE_CMD -f $SCRIPT_DIR/docker-compose.infra.prod.yml"
+    COMPOSE_CMD="$DC -f $BACKEND_DIR/docker/docker-compose.infra.yml"
+    if [ -f "$BACKEND_DIR/docker/docker-compose.infra.prod.yml" ]; then
+      COMPOSE_CMD="$COMPOSE_CMD -f $BACKEND_DIR/docker/docker-compose.infra.prod.yml"
     fi
     INFRA_SERVICES="zookeeper kafka kafka-ui"
     log_info "compose" "Starting Kafka stack, ports bound to 127.0.0.1"
   else
-    COMPOSE_CMD="$DC -f $SCRIPT_DIR/docker-compose.infra.yml"
+    COMPOSE_CMD="$DC -f $BACKEND_DIR/docker/docker-compose.infra.yml"
     INFRA_SERVICES=""   # empty = all services
     log_info "compose" "Dev mode: Kafka, Zookeeper, Redis and UIs"
   fi
@@ -209,17 +211,17 @@ start_infra() {
   if ! wait_until "kafka" "Kafka health check" 60 is_healthy quickcommerce-kafka; then
     log_output ERROR "kafka" "$UP_OUTPUT"
     log_error "kafka" "Check logs: docker logs --tail 30 quickcommerce-kafka"
-    log_error "kafka" "Clean reset (deletes Kafka topics/messages): docker compose -f docker-compose.infra.yml rm -sf kafka-ui kafka zookeeper && docker volume rm ${COMPOSE_PROJECT}_kafka-data ${COMPOSE_PROJECT}_zookeeper-data ${COMPOSE_PROJECT}_zookeeper-log"
+    log_error "kafka" "Clean reset (deletes Kafka topics/messages): docker compose -f docker/docker-compose.infra.yml rm -sf kafka-ui kafka zookeeper && docker volume rm ${COMPOSE_PROJECT}_kafka-data ${COMPOSE_PROJECT}_zookeeper-data ${COMPOSE_PROJECT}_zookeeper-log"
     return 1
   fi
 
   # ── Step 4: (Re)start monitoring stack ──────────────────────────
   # Always restarted (down then up) so monitoring containers reconnect
   # to the current backend_quickcommerce-network.
-  if [ "$PROFILE" = "prod" ] && [ -f "$SCRIPT_DIR/docker-compose.monitoring.prod.yml" ]; then
-    MONITORING_COMPOSE="$SCRIPT_DIR/docker-compose.monitoring.prod.yml"
-  elif [ -f "$SCRIPT_DIR/docker-compose.monitoring.yml" ]; then
-    MONITORING_COMPOSE="$SCRIPT_DIR/docker-compose.monitoring.yml"
+  if [ "$PROFILE" = "prod" ] && [ -f "$BACKEND_DIR/docker/docker-compose.monitoring.prod.yml" ]; then
+    MONITORING_COMPOSE="$BACKEND_DIR/docker/docker-compose.monitoring.prod.yml"
+  elif [ -f "$BACKEND_DIR/docker/docker-compose.monitoring.yml" ]; then
+    MONITORING_COMPOSE="$BACKEND_DIR/docker/docker-compose.monitoring.yml"
   else
     MONITORING_COMPOSE=""
   fi
@@ -227,16 +229,16 @@ start_infra() {
   MONITORING_OK=""
   if [ -n "$MONITORING_COMPOSE" ]; then
     log_info "monitor" "Restarting monitoring stack"
-    # Run from SCRIPT_DIR so relative paths in compose files (env_file: .env.dev) resolve.
+    # Compose resolves relative paths (./prometheus.yml, ../.env.dev) from the compose file in docker/.
     # The env file was already exported at the top of this script.
-    (cd "$SCRIPT_DIR" && $DC -f "$MONITORING_COMPOSE" down >/dev/null 2>&1)
-    if MON_OUTPUT=$(cd "$SCRIPT_DIR" && $DC -f "$MONITORING_COMPOSE" up -d 2>&1); then
+    (cd "$BACKEND_DIR" && $DC -f "$MONITORING_COMPOSE" down >/dev/null 2>&1)
+    if MON_OUTPUT=$(cd "$BACKEND_DIR" && $DC -f "$MONITORING_COMPOSE" up -d 2>&1); then
       MONITORING_OK=1
       log_info "monitor" "Prometheus, Grafana and exporters started"
     else
       log_warn "monitor" "Monitoring stack failed to start"
       log_output WARN "monitor" "$MON_OUTPUT"
-      log_warn "monitor" "Try manually: cd backend && docker-compose -f $(basename "$MONITORING_COMPOSE") up -d"
+      log_warn "monitor" "Try manually: cd backend/docker && docker-compose -f $(basename "$MONITORING_COMPOSE") up -d"
     fi
   else
     log_info "monitor" "No monitoring compose file found; skipped"
@@ -383,5 +385,5 @@ if [ "$SCOPE" = "all" ] || [ "$SCOPE" = "infra" ]; then
   fi
 fi
 
-log_info "summary" "Stop with: ./stop.sh $PROFILE   (services only: ./stop.sh $PROFILE backend)"
+log_info "summary" "Stop with: ./scripts/stop.sh $PROFILE   (services only: ./scripts/stop.sh $PROFILE backend)"
 exit 0

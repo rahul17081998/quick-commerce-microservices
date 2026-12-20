@@ -2,19 +2,21 @@
 # ─────────────────────────────────────────────────────────────────
 # stop.sh — Stop the QuickCommerce backend: services + infrastructure
 #
-# Usage:  ./stop.sh <dev|prod> [all|backend|infra]
+# Usage:  ./scripts/stop.sh <dev|prod> [all|backend|infra]
 #   all      (default) Spring Boot services, Docker containers
 #            (infra + monitoring) and Colima
 #   backend  only the Spring Boot services
 #   infra    only Docker containers + Colima
 #
 # Data volumes are kept — Kafka topics and Redis data survive a restart.
-# Start:  ./start.sh <dev|prod> [all|infra|backend]
+# Start:  ./scripts/start.sh <dev|prod> [all|infra|backend]
 # Logging: central logger in logger.sh
 # ─────────────────────────────────────────────────────────────────
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-PID_FILE="$SCRIPT_DIR/.pids"
+BACKEND_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"   # backend/: compose files, .env, logs, service JARs
+cd "$BACKEND_DIR"   # services load .env relative to the working directory
+PID_FILE="$BACKEND_DIR/.pids"
 
 # Central logger (log_info / log_warn / log_error ...)
 LOG_APP="stop"; . "$SCRIPT_DIR/logger.sh"
@@ -54,7 +56,7 @@ get_pid_for_port() {
 # Seconds each phase waits for a graceful exit before force-killing.
 # Spring's own graceful phase is capped at 20s (timeout-per-shutdown-phase),
 # so 30s leaves room for Eureka deregistration and connection cleanup.
-# Override: STOP_TIMEOUT=60 ./stop.sh prod
+# Override: STOP_TIMEOUT=60 ./scripts/stop.sh prod
 STOP_TIMEOUT="${STOP_TIMEOUT:-30}"
 
 # Service name → port (used when there is no .pids file or a PID is stale)
@@ -187,8 +189,8 @@ stop_infra() {
     # The infra file covers every infra service (dev and prod start subsets
     # of the same file), so one `down` stops whichever was used.
     log_info "compose" "Stopping infra containers"
-    if [ -f "$SCRIPT_DIR/docker-compose.infra.yml" ]; then
-      OUT=$($DC -f "$SCRIPT_DIR/docker-compose.infra.yml" down 2>&1) || log_output WARN "compose" "$OUT"
+    if [ -f "$BACKEND_DIR/docker/docker-compose.infra.yml" ]; then
+      OUT=$($DC -f "$BACKEND_DIR/docker/docker-compose.infra.yml" down 2>&1) || log_output WARN "compose" "$OUT"
     fi
 
     # IMPORTANT: monitoring must be stopped too. When the infra `down` removes
@@ -197,15 +199,15 @@ stop_infra() {
     # Stopping them here lets start.sh bring them up fresh.
     log_info "monitor" "Stopping monitoring stack"
     # Compose needs the env vars referenced in the monitoring files to parse them
-    ENV_FILE="$SCRIPT_DIR/.env.$PROFILE"
-    [ -f "$ENV_FILE" ] || ENV_FILE="$SCRIPT_DIR/.env.dev"
+    ENV_FILE="$BACKEND_DIR/.env.$PROFILE"
+    [ -f "$ENV_FILE" ] || ENV_FILE="$BACKEND_DIR/.env.dev"
     if [ -f "$ENV_FILE" ]; then
       set -o allexport; source "$ENV_FILE"; set +o allexport
     fi
     # Stop both dev and prod files — they share container names, so whichever
     # was used to start the stack, this ensures it's fully stopped.
     for f in docker-compose.monitoring.yml docker-compose.monitoring.prod.yml; do
-      [ -f "$SCRIPT_DIR/$f" ] && (cd "$SCRIPT_DIR" && $DC -f "$f" down >/dev/null 2>&1)
+      [ -f "$BACKEND_DIR/docker/$f" ] && (cd "$BACKEND_DIR/docker" && $DC -f "$f" down >/dev/null 2>&1)
     done
 
     after=$(count_running "quickcommerce-")
@@ -247,5 +249,5 @@ if [ "$SCOPE" = "all" ] || [ "$SCOPE" = "infra" ]; then
 fi
 
 log_info "summary" "Stopped '$SCOPE' in $(elapsed_since "$START_TS")s"
-log_info "summary" "Start again with: ./start.sh $PROFILE"
+log_info "summary" "Start again with: ./scripts/start.sh $PROFILE"
 exit 0

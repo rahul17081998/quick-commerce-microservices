@@ -44,14 +44,17 @@ quick-commerce-microservices/
 │   │   └── src/main/resources/
 │   │       └── configs/
 │   │           └── application.yml   ← Shared config for ALL services
-│   └── api-gateway/              ← Spring Cloud Gateway (port 8080)
-│       └── src/main/java/com/quickcommerce/gateway/
-│           ├── filter/
-│           │   └── JwtAuthFilter.java    ← Global JWT filter (validates token, injects headers)
-│           └── config/
-│               └── RateLimiterConfig.java ← Redis rate limiter key resolver
-├── docker-compose.infra.yml      ← Infrastructure only (Redis, Kafka, Zookeeper + UIs)
-├── .env                          ← All environment variables (never commit real secrets)
+│   ├── api-gateway/              ← Spring Cloud Gateway (port 8080)
+│   │   └── src/main/java/com/quickcommerce/gateway/
+│   │       ├── filter/
+│   │       │   └── JwtAuthFilter.java    ← Global JWT filter (validates token, injects headers)
+│   │       └── config/
+│   │           └── RateLimiterConfig.java ← Redis rate limiter key resolver
+│   ├── scripts/                  ← start.sh, stop.sh, infra-check.sh, logger.sh
+│   ├── docker/                   ← docker-compose (infra + monitoring), Prometheus, Grafana, blackbox
+│   └── .env.dev / .env.prod      ← Environment variables (never commit real secrets)
+├── ci/                           ← CI/CD pipeline scripts (see ci/README.md)
+├── deploy.config                 ← CI/CD switches (deploy on/off, audit level)
 └── .gitignore
 ```
 
@@ -119,7 +122,7 @@ Redis token-bucket rate limiter applied to **all routes**:
 #### Step 1 — Start infrastructure (Docker)
 
 ```bash
-docker compose -f docker-compose.infra.yml up -d
+docker compose -f docker/docker-compose.infra.yml up -d
 ```
 
 Wait for all containers to be healthy:

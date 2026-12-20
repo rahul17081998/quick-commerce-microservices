@@ -1,3 +1,7 @@
+# Project name pinned: these files live in backend/docker/, but volumes and
+# the network must keep their original names (backend_kafka-data, …).
+name: backend
+
 services:
 
   prometheus:
@@ -27,7 +31,7 @@ services:
     ports:
       - "3000:3000"
     env_file:
-      - .env.dev                          # source of all secrets — never hardcoded here
+      - ../.env.dev                          # source of all secrets — never hardcoded here
     environment:
       # Admin credentials from .env.dev
       - GF_SECURITY_ADMIN_USER=${GRAFANA_ADMIN_USER}

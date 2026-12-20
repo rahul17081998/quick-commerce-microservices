@@ -12,7 +12,7 @@
 # session), so a check costs one TLS handshake instead of one per step.
 # On failure the real error (e.g. DNS "not found") is logged.
 #
-# Usage:  cd backend && ./infra-check.sh <dev|prod>
+# Usage:  cd backend && ./scripts/infra-check.sh <dev|prod>
 #         (start.sh runs it automatically before starting services)
 # Logging: central logger in logger.sh
 # ─────────────────────────────────────────────────────────────────
@@ -20,6 +20,7 @@
 set +e  # Don't exit on errors — we report failures ourselves
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+BACKEND_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"   # backend/: compose files, .env, logs, service JARs
 
 # Central logger (log_info / log_warn / log_error ...)
 LOG_APP="check"; . "$SCRIPT_DIR/logger.sh"
@@ -31,8 +32,8 @@ require_profile "$(basename "$0")" "$PROFILE"
 export PROFILE
 
 # ── Load .env (profile-aware) ────────────────────────────────────
-ENV_FILE="$SCRIPT_DIR/.env.$PROFILE"
-[ -f "$ENV_FILE" ] || ENV_FILE="$SCRIPT_DIR/.env"   # fallback
+ENV_FILE="$BACKEND_DIR/.env.$PROFILE"
+[ -f "$ENV_FILE" ] || ENV_FILE="$BACKEND_DIR/.env"   # fallback
 if [ ! -f "$ENV_FILE" ]; then
   log_error "startup" "No env file found (tried .env.$PROFILE and .env)"
   exit 1
@@ -266,7 +267,7 @@ check_cloudinary() {
   esac
 
   # Upload test image → verify CDN URL is reachable → delete it
-  local img="${SCRIPT_DIR}/../resource/test_image.png"
+  local img="${BACKEND_DIR}/../resource/test_image.png"
   if [ ! -f "$img" ]; then
     check "$s" "Cloudinary image upload" fail "test file not found: resource/test_image.png"
     return

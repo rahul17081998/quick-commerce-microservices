@@ -66,7 +66,7 @@ section "Switch to new release"
 remote "bash -s" <<EOF
 set -euo pipefail
 cd $VM_APP_DIR/backend
-sh stop.sh prod backend
+sh scripts/stop.sh prod backend
 rm -rf .releases/previous && mkdir -p .releases/previous
 for svc_dir in $REL_DIR/*/; do
   svc=\$(basename "\$svc_dir")
@@ -75,7 +75,7 @@ for svc_dir in $REL_DIR/*/; do
   cp "\$svc_dir"*.jar "\$svc/target/"
 done
 echo "$RELEASE" > .releases/current
-sh start.sh prod backend
+sh scripts/start.sh prod backend
 EOF
 end_section
 
@@ -101,12 +101,12 @@ remote "tail -40 $VM_APP_DIR/backend/logs/api-gateway.log" || true
 remote "bash -s" <<EOF || true
 set -e
 cd $VM_APP_DIR/backend
-sh stop.sh prod backend
+sh scripts/stop.sh prod backend
 for d in .releases/previous/*/; do
   svc=\$(basename "\$d"); cp "\$d"*.jar "\$svc/target/" 2>/dev/null || true
 done
 echo "rolled-back-from-$RELEASE" > .releases/current
-sh start.sh prod backend
+sh scripts/start.sh prod backend
 EOF
 summary "### Deploy"; summary "❌ Release \`$RELEASE\` failed its health check — **rolled back** to the previous JARs"
 die "deploy failed and was rolled back"

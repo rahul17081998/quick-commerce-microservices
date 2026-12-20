@@ -14,6 +14,10 @@
 #                  -f docker-compose.infra.prod.yml up -d
 # ─────────────────────────────────────────────────────────────────
 
+# Project name pinned: these files live in backend/docker/, but volumes and
+# the network must keep their original names (backend_kafka-data, …).
+name: backend
+
 services:
 
   zookeeper:
