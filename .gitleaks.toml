@@ -1,0 +1,16 @@
+# gitleaks configuration — used by ci/security/secrets.sh
+# Starts from gitleaks' built-in rules (API keys, tokens, private keys, …).
+# Only allowlist things that are provably not secrets; never a real credential.
+
+title = "quick-commerce-microservices secret scan"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Templates and docs that only contain placeholders"
+paths = [
+  '''(^|/)\.env\.example$''',
+  '''(^|/)\.env\.[a-z]+\.example$''',
+  '''(^|/)package-lock\.json$''',
+]

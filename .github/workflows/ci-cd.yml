@@ -1,35 +1,18 @@
 # ─────────────────────────────────────────────────────────────────
-# CI/CD pipeline
+# CI/CD — build, test, security-check and deploy.
 #
-#   CI  (every push + every pull request)
-#     backend   build all services + run tests, package the JARs
-#     frontend  lint (report only for now) + production build
+# This file only wires jobs together. Every step's logic lives in ci/
+# (runnable locally), and the switches live in deploy.config.
+# Full description: ci/README.md
 #
-#   CD  (push to main only, and only when backend/ changed)
-#     deploy    SSH to the Oracle VM, fast-forward the repo to this commit,
-#               upload the JARs built by CI, restart the Spring services,
-#               wait for the gateway health check.
-#     The frontend is deployed by Vercel on its own (it watches main).
+#   plan ──┬─ secrets ──────────────┐
+#          ├─ backend  (build+test) ├─▶ deploy (main, backend changed,
+#          ├─ frontend (lint+build) │          BACKEND_DEPLOY_ENABLED=true)
+#          ├─ audit (dependencies)  │
+#          └─ dependency-review (PR)┘
 #
-# A failing build/test never reaches production: deploy needs CI to pass.
-#
-# ── Turning deployment on/off ─────────────────────────────────────
-# Controlled by the file deploy.config in the repo root:
-#     BACKEND_DEPLOY_ENABLED=true    → pushes to main that change backend/ deploy
-#     BACKEND_DEPLOY_ENABLED=false   → CI only, nothing touches the VM
-# Change it with a normal commit. Flipping it to true deploys on that push.
-# Required secrets before turning it on:
-#   VM_HOST       public IP of the Oracle VM
-#   VM_USER       SSH user, e.g. ubuntu
-#   VM_SSH_KEY    private key of a deploy-only key pair (public key in the
-#                 VM's ~/.ssh/authorized_keys)
-#   VM_HOST_KEY   pinned host key line:  ssh-keyscan -t ed25519 <VM_HOST>
-#                 (the job refuses to connect if the VM's identity changes)
-# Optional variable:
-#   VM_APP_DIR    repo checkout on the VM (default ~/quick-commerce-microservices)
-#
-# Manual deploy: Actions → CI/CD → Run workflow on main (still needs
-# BACKEND_DEPLOY_ENABLED=true in deploy.config).
+# Actions are pinned to full commit SHAs (tag in the comment); Dependabot
+# keeps them current. CodeQL static analysis runs in codeql.yml.
 # ─────────────────────────────────────────────────────────────────
 name: CI/CD
 
@@ -39,167 +22,157 @@ on:
   pull_request:
   workflow_dispatch:
 
+# Least privilege by default; jobs ask for more only if needed.
 permissions:
   contents: read
 
+# One run per branch: a new push to a feature branch cancels the old run.
+# On main, runs queue instead, so a deploy is never cancelled half-way.
+concurrency:
+  group: ci-cd-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  JAVA_VERSION: "21"
+  NODE_VERSION: "20"
+
 jobs:
-  # ── Which parts changed? (decides whether to deploy the backend) ──
-  changes:
-    name: Detect changes
+  plan:
+    name: Plan
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
-      backend: ${{ steps.diff.outputs.backend }}
-      deploy: ${{ steps.decide.outputs.deploy }}
+      backend: ${{ steps.detect.outputs.backend }}
+      deploy: ${{ steps.detect.outputs.deploy }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - id: diff
-        run: |
-          BEFORE="${{ github.event.before }}"
-          if [ "${{ github.event_name }}" != "push" ] || [ -z "$BEFORE" ] \
-             || ! git cat-file -e "$BEFORE" 2>/dev/null; then
-            echo "backend=true" >> "$GITHUB_OUTPUT"      # manual run / new branch → assume yes
-          elif git diff --name-only "$BEFORE" "${{ github.sha }}" | grep -q -E '^(backend/|deploy\.config$|\.github/workflows/ci-cd\.yml)'; then
-            echo "backend=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "backend=false" >> "$GITHUB_OUTPUT"
-          fi
-      - id: decide
-        name: Decide whether to deploy (deploy.config)
-        run: |
-          ENABLED=$(grep -E '^\s*BACKEND_DEPLOY_ENABLED\s*=' deploy.config 2>/dev/null | tail -1 | cut -d= -f2 | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')
-          echo "deploy.config: BACKEND_DEPLOY_ENABLED=${ENABLED:-<missing>}"
-          if [ "${{ github.ref }}" = "refs/heads/main" ] && [ "${{ github.event_name }}" != "pull_request" ] \
-             && [ "${{ steps.diff.outputs.backend }}" = "true" ] && [ "$ENABLED" = "true" ]; then
-            echo "deploy=true" >> "$GITHUB_OUTPUT"; echo "→ will deploy"
-          else
-            echo "deploy=false" >> "$GITHUB_OUTPUT"; echo "→ no deploy"
-          fi
+      - id: detect
+        run: ci/detect-changes.sh
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
 
-  # ── CI: backend ──────────────────────────────────────────────────
+  secrets:
+    name: Security — secret scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - run: ci/security/secrets.sh
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+
   backend:
     name: Backend — build & test
-    needs: changes
+    needs: plan
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-java@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
-          java-version: "21"
+          java-version: ${{ env.JAVA_VERSION }}
           cache: maven
-
-      - name: Build all services and run tests
-        working-directory: backend
-        run: mvn -B -q clean install
-
-      # The JARs (~1 GB) are only needed by the deploy job, so skip collecting
-      # and uploading them unless this run will actually deploy.
-      - name: Collect service JARs
-        if: ${{ needs.changes.outputs.deploy == 'true' }}
-        working-directory: backend
-        run: |
-          for jar in */target/*-SNAPSHOT.jar; do
-            svc="${jar%%/*}"
-            mkdir -p "../jars/$svc" && cp "$jar" "../jars/$svc/"
-          done
-          ls ../jars
-
-      - uses: actions/upload-artifact@v5
-        if: ${{ needs.changes.outputs.deploy == 'true' }}
+      - run: ci/backend.sh ${{ needs.plan.outputs.deploy == 'true' && '--package' || '' }}
+      - name: Upload test reports (on failure)
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-reports
+          path: backend/*/target/surefire-reports/
+          retention-days: 7
+      - name: Upload JARs for deploy
+        if: needs.plan.outputs.deploy == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: service-jars
-          path: jars/
+          path: dist/jars/
           retention-days: 1
 
-  # ── CI: frontend ─────────────────────────────────────────────────
   frontend:
     name: Frontend — lint & build
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: frontend
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "20"
+          node-version: ${{ env.NODE_VERSION }}
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - run: npm ci
-      - name: Lint (report only — existing prop-types errors)
-        run: npm run lint
-        continue-on-error: true
-      - name: Build
-        run: npm run build
+      - run: ci/frontend.sh
 
-  # ── CD: backend → Oracle VM ──────────────────────────────────────
-  deploy:
-    name: Deploy backend to Oracle VM
-    needs: [changes, backend, frontend]
-    if: needs.changes.outputs.deploy == 'true'
+  audit:
+    name: Security — dependency audit
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    environment: production
-    concurrency:
-      group: backend-deploy          # one deploy at a time; newer waits
-      cancel-in-progress: false
-    env:
-      VM: ${{ secrets.VM_USER }}@${{ secrets.VM_HOST }}
-      APP_DIR: ${{ vars.VM_APP_DIR || '~/quick-commerce-microservices' }}
+    timeout-minutes: 10
     steps:
-      - uses: actions/download-artifact@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - run: ci/security/dependencies.sh
+
+  dependency-review:
+    name: Security — dependency review (PR)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Blocks PRs that ADD a dependency with a known high/critical vulnerability
+      # (Maven and npm).
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high
+          comment-summary-in-pr: on-failure
+
+  deploy:
+    name: Deploy backend → Oracle VM
+    needs: [plan, secrets, backend, frontend, audit]
+    if: needs.plan.outputs.deploy == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment:
+      name: production
+      url: https://blinkit-clone-psi-murex.vercel.app
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: service-jars
-          path: jars
-
-      - name: Set up SSH (pinned host key)
+          path: dist/jars
+      - name: Write SSH credentials
         env:
           SSH_KEY: ${{ secrets.VM_SSH_KEY }}
           HOST_KEY: ${{ secrets.VM_HOST_KEY }}
         run: |
-          set -eu
-          for v in SSH_KEY HOST_KEY; do
-            [ -n "${!v}" ] || { echo "::error::secret for $v is not set"; exit 1; }
-          done
-          mkdir -p ~/.ssh && chmod 700 ~/.ssh
-          printf '%s\n' "$SSH_KEY"  > ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
-          printf '%s\n' "$HOST_KEY" > ~/.ssh/known_hosts
-          printf 'Host *\n  IdentityFile ~/.ssh/id_deploy\n  StrictHostKeyChecking yes\n  ConnectTimeout 20\n  ServerAliveInterval 30\n' > ~/.ssh/config
-
-      - name: Update repo on the VM to this commit
-        run: |
-          ssh "$VM" "set -e
-            cd $APP_DIR
-            git fetch --quiet origin main
-            git merge --ff-only ${{ github.sha }}   # refuses if files were edited on the VM
-            git log --oneline -1"
-
-      - name: Stop backend services
-        run: ssh "$VM" "cd $APP_DIR/backend && sh stop.sh prod backend"
-
-      - name: Upload new JARs
-        run: |
-          for dir in jars/*/; do
-            svc="$(basename "$dir")"
-            ssh "$VM" "mkdir -p $APP_DIR/backend/$svc/target"
-            scp -q "$dir"*.jar "$VM:$APP_DIR/backend/$svc/target/"
-          done
-
-      - name: Start backend services
-        run: ssh "$VM" "cd $APP_DIR/backend && sh start.sh prod backend"
-
-      - name: Health check
-        run: |
-          for i in $(seq 1 30); do
-            if ssh "$VM" "curl -sf -m 5 http://localhost:8080/actuator/health >/dev/null"; then
-              echo "Gateway is healthy — deploy complete"; exit 0
-            fi
-            sleep 10
-          done
-          echo "::error::Gateway did not become healthy within 5 minutes"
-          ssh "$VM" "tail -40 $APP_DIR/backend/logs/api-gateway.log" || true
-          exit 1
+          [ -n "$SSH_KEY" ] && [ -n "$HOST_KEY" ] || { echo "::error::VM_SSH_KEY / VM_HOST_KEY secrets are not set"; exit 1; }
+          umask 077
+          printf '%s\n' "$SSH_KEY"  > "$RUNNER_TEMP/deploy_key"
+          printf '%s\n' "$HOST_KEY" > "$RUNNER_TEMP/known_hosts"
+      - run: ci/deploy-backend.sh
+        env:
+          VM_HOST: ${{ secrets.VM_HOST }}
+          VM_USER: ${{ secrets.VM_USER }}
+          VM_APP_DIR: ${{ vars.VM_APP_DIR }}
+          VM_SSH_KEY_FILE: ${{ runner.temp }}/deploy_key
+          VM_KNOWN_HOSTS_FILE: ${{ runner.temp }}/known_hosts
+          DEPLOY_SHA: ${{ github.sha }}
+      - name: Remove SSH credentials
+        if: always()
+        run: rm -f "$RUNNER_TEMP/deploy_key" "$RUNNER_TEMP/known_hosts"

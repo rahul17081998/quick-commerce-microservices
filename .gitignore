@@ -41,3 +41,8 @@ KNOWLEDGE_NOTES.md
 *.pids
 .pids
 *.pid
+
+# CI/CD local artifacts
+/dist/
+/.cache/
+backend/.releases/
