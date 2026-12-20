@@ -68,7 +68,7 @@ jobs:
     timeout-minutes: 30
     environment:
       name: production
-      url: https://blinkit-clone-psi-murex.vercel.app
+      url: https://qc-grocery.vercel.app
     concurrency:
       group: deploy-backend-production
       cancel-in-progress: false
@@ -122,7 +122,7 @@ jobs:
     timeout-minutes: 15
     environment:
       name: production-frontend
-      url: https://blinkit-clone-psi-murex.vercel.app
+      url: https://qc-grocery.vercel.app
     concurrency:
       group: deploy-frontend-production
       cancel-in-progress: false
