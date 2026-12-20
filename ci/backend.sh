@@ -6,6 +6,10 @@
 #   ci/backend.sh             build + unit tests (what CI runs on every push/PR)
 #   ci/backend.sh --package   also copy each service JAR to dist/jars/<service>/
 #                             (only needed when the run will deploy)
+#
+# Env:
+#   SKIP_TESTS=true           build without running tests (rollbacks only:
+#                             the tag's code already passed tests on release)
 # ─────────────────────────────────────────────────────────────────
 source "$(dirname "$0")/lib.sh"
 require mvn java
@@ -19,11 +23,16 @@ java -version 2>&1 | head -1
 mvn -v | head -1
 end_section
 
-section "Build + test (mvn verify)"
+MVN_ARGS=()
+if [ "${SKIP_TESTS:-false}" = "true" ]; then
+  MVN_ARGS+=(-DskipTests); warn "SKIP_TESTS=true — building without running tests"
+fi
+
+section "Build + test (mvn install)"
 start=$(date +%s)
 # -B batch mode, --no-transfer-progress keeps logs readable,
 # -Dstyle.color=never avoids ANSI noise in CI logs
-mvn -B --no-transfer-progress -Dstyle.color=never clean install
+mvn -B --no-transfer-progress -Dstyle.color=never clean install ${MVN_ARGS[@]+"${MVN_ARGS[@]}"}
 took=$(( $(date +%s) - start ))
 end_section
 

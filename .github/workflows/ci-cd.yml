@@ -11,8 +11,8 @@
 #          ├─ audit (dependencies)  │
 #          └─ dependency-review (PR)┘
 #
-# Deploys run ONLY for a release tag vX.Y.Z pushed on a release/* branch
-# (and only the newest version). Branch pushes and PRs never deploy.
+# Deploys run ONLY when a tag (any name) is pushed on a main or release/*
+# commit; the latest pushed tag wins. Branch pushes and PRs never deploy.
 # A manual run on a tag redeploys it (e.g. roll back to an older release).
 #
 # Actions are pinned to full commit SHAs (tag in the comment); Dependabot
@@ -23,7 +23,7 @@ name: CI/CD
 on:
   push:
     branches: ["**"]
-    tags: ["v*"]
+    tags: ["**"]
   pull_request:
   workflow_dispatch:
 
@@ -61,6 +61,7 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           REF: ${{ github.ref }}
+          DELETED: ${{ github.event.deleted }}
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
 

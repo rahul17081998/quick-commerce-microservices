@@ -1,0 +1,148 @@
+# ─────────────────────────────────────────────────────────────────
+# Rollback — redeploy an earlier tag.
+#
+# Actions → Rollback → Run workflow → type the tag twice → Run.
+#
+# Uses TODAY's pipeline (ci/ and deploy.config from main) with the OLD
+# tag's code, so it works for any tag on main or a release/* branch.
+# Tests are skipped: the tag's code already passed them when released.
+# Shares the deploy queues with CI/CD, so it never overlaps a release.
+# Logic lives in ci/rollback-plan.sh, ci/deploy-backend.sh, ci/deploy-frontend.sh.
+# ─────────────────────────────────────────────────────────────────
+name: Rollback
+run-name: "Rollback to ${{ inputs.tag }} (${{ inputs.components }}) by ${{ github.actor }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to roll back to (e.g. release-dec-2026)"
+        required: true
+        type: string
+      confirm:
+        description: "Type the same tag again to confirm"
+        required: true
+        type: string
+      components:
+        description: "What to roll back"
+        required: true
+        default: both
+        type: choice
+        options: [both, backend, frontend]
+
+permissions:
+  contents: read
+
+env:
+  JAVA_VERSION: "21"
+  NODE_VERSION: "20"
+
+jobs:
+  plan:
+    name: Validate rollback
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      sha: ${{ steps.plan.outputs.sha }}
+      tag: ${{ steps.plan.outputs.tag }}
+      deploy_backend: ${{ steps.plan.outputs.deploy_backend }}
+      deploy_frontend: ${{ steps.plan.outputs.deploy_frontend }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+      - id: plan
+        run: ci/rollback-plan.sh
+        env:
+          TAG: ${{ inputs.tag }}
+          CONFIRM: ${{ inputs.confirm }}
+          COMPONENTS: ${{ inputs.components }}
+
+  backend:
+    name: Roll back backend → Oracle VM
+    needs: plan
+    if: needs.plan.outputs.deploy_backend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: production
+      url: https://blinkit-clone-psi-murex.vercel.app
+    concurrency:
+      group: deploy-backend-production
+      cancel-in-progress: false
+    steps:
+      - name: Check out the tag's code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+      - name: Check out today's pipeline
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          path: .pipeline
+      - name: Use today's pipeline scripts
+        run: rm -rf ci && cp -R .pipeline/ci ci && rm -rf .pipeline
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+          cache: maven
+      - run: ci/backend.sh --package
+        env:
+          SKIP_TESTS: "true"
+      - name: Write SSH credentials
+        env:
+          SSH_KEY: ${{ secrets.VM_SSH_KEY }}
+          HOST_KEY: ${{ secrets.VM_HOST_KEY }}
+        run: |
+          [ -n "$SSH_KEY" ] && [ -n "$HOST_KEY" ] || { echo "::error::VM_SSH_KEY / VM_HOST_KEY secrets are not set"; exit 1; }
+          umask 077
+          printf '%s\n' "$SSH_KEY"  > "$RUNNER_TEMP/deploy_key"
+          printf '%s\n' "$HOST_KEY" > "$RUNNER_TEMP/known_hosts"
+      - run: ci/deploy-backend.sh
+        env:
+          VM_HOST: ${{ secrets.VM_HOST }}
+          VM_USER: ${{ secrets.VM_USER }}
+          VM_APP_DIR: ${{ vars.VM_APP_DIR }}
+          VM_SSH_KEY_FILE: ${{ runner.temp }}/deploy_key
+          VM_KNOWN_HOSTS_FILE: ${{ runner.temp }}/known_hosts
+          DEPLOY_SHA: ${{ needs.plan.outputs.sha }}
+          RELEASE_TAG: rollback-${{ needs.plan.outputs.tag }}
+      - name: Remove SSH credentials
+        if: always()
+        run: rm -f "$RUNNER_TEMP/deploy_key" "$RUNNER_TEMP/known_hosts"
+
+  frontend:
+    name: Roll back frontend → Vercel
+    needs: plan
+    if: needs.plan.outputs.deploy_frontend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: production-frontend
+      url: https://blinkit-clone-psi-murex.vercel.app
+    concurrency:
+      group: deploy-frontend-production
+      cancel-in-progress: false
+    steps:
+      - name: Check out the tag's code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+      - name: Check out today's pipeline
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          path: .pipeline
+      - name: Use today's pipeline scripts
+        run: rm -rf ci && cp -R .pipeline/ci ci && rm -rf .pipeline
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - run: ci/deploy-frontend.sh
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          RELEASE_TAG: rollback-${{ needs.plan.outputs.tag }}
