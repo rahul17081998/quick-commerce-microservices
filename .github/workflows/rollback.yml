@@ -36,6 +36,7 @@ permissions:
 env:
   JAVA_VERSION: "21"
   NODE_VERSION: "20"
+  VERCEL_NODE_VERSION: "22"   # Vercel CLI 69 needs Node >= 22 (app build stays on 20)
 
 jobs:
   plan:
@@ -139,7 +140,7 @@ jobs:
         run: rm -rf ci && cp -R .pipeline/ci ci && rm -rf .pipeline
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: ${{ env.NODE_VERSION }}
+          node-version: ${{ env.VERCEL_NODE_VERSION }}
       - run: ci/deploy-frontend.sh
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}

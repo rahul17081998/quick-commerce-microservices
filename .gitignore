@@ -50,3 +50,6 @@ backend/.releases/
 # Documentation stays local: only the root README.md is published
 *.md
 !/README.md
+
+# Vercel CLI link (local only)
+.vercel
