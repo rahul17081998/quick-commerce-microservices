@@ -1,0 +1,190 @@
+# ─────────────────────────────────────────────────────────────────
+# CI/CD pipeline
+#
+#   CI  (every push + every pull request)
+#     backend   build all services + run tests, package the JARs
+#     frontend  lint (report only for now) + production build
+#
+#   CD  (push to main only, and only when backend/ changed)
+#     deploy    SSH to the Oracle VM, fast-forward the repo to this commit,
+#               upload the JARs built by CI, restart the Spring services,
+#               wait for the gateway health check.
+#     The frontend is deployed by Vercel on its own (it watches main).
+#
+# A failing build/test never reaches production: deploy needs CI to pass.
+#
+# ── Turning deployment on ─────────────────────────────────────────
+# Deploy is OFF until the repository variable DEPLOY_ENABLED = true
+# (Settings → Secrets and variables → Actions → Variables).
+# Required secrets before turning it on:
+#   VM_HOST       public IP of the Oracle VM
+#   VM_USER       SSH user, e.g. ubuntu
+#   VM_SSH_KEY    private key of a deploy-only key pair (public key in the
+#                 VM's ~/.ssh/authorized_keys)
+#   VM_HOST_KEY   pinned host key line:  ssh-keyscan -t ed25519 <VM_HOST>
+#                 (the job refuses to connect if the VM's identity changes)
+# Optional variable:
+#   VM_APP_DIR    repo checkout on the VM (default ~/quick-commerce-microservices)
+#
+# Manual deploy: Actions → CI/CD → Run workflow (deploys the chosen branch's HEAD
+# only if it is main).
+# ─────────────────────────────────────────────────────────────────
+name: CI/CD
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # ── Which parts changed? (decides whether to deploy the backend) ──
+  changes:
+    name: Detect changes
+    runs-on: ubuntu-latest
+    outputs:
+      backend: ${{ steps.diff.outputs.backend }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: diff
+        run: |
+          BEFORE="${{ github.event.before }}"
+          if [ "${{ github.event_name }}" != "push" ] || [ -z "$BEFORE" ] \
+             || ! git cat-file -e "$BEFORE" 2>/dev/null; then
+            echo "backend=true" >> "$GITHUB_OUTPUT"      # manual run / new branch → assume yes
+          elif git diff --name-only "$BEFORE" "${{ github.sha }}" | grep -q -E '^(backend/|\.github/workflows/ci-cd\.yml)'; then
+            echo "backend=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "backend=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  # ── CI: backend ──────────────────────────────────────────────────
+  backend:
+    name: Backend — build & test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - name: Build all services and run tests
+        working-directory: backend
+        run: mvn -B -q clean install
+
+      - name: Collect service JARs
+        working-directory: backend
+        run: |
+          for jar in */target/*-SNAPSHOT.jar; do
+            svc="${jar%%/*}"
+            mkdir -p "../jars/$svc" && cp "$jar" "../jars/$svc/"
+          done
+          ls ../jars
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: service-jars
+          path: jars/
+          retention-days: 3
+
+  # ── CI: frontend ─────────────────────────────────────────────────
+  frontend:
+    name: Frontend — lint & build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - name: Lint (report only — existing prop-types errors)
+        run: npm run lint
+        continue-on-error: true
+      - name: Build
+        run: npm run build
+
+  # ── CD: backend → Oracle VM ──────────────────────────────────────
+  deploy:
+    name: Deploy backend to Oracle VM
+    needs: [changes, backend, frontend]
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      github.event_name != 'pull_request' &&
+      needs.changes.outputs.backend == 'true' &&
+      vars.DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    concurrency:
+      group: backend-deploy          # one deploy at a time; newer waits
+      cancel-in-progress: false
+    env:
+      VM: ${{ secrets.VM_USER }}@${{ secrets.VM_HOST }}
+      APP_DIR: ${{ vars.VM_APP_DIR || '~/quick-commerce-microservices' }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: service-jars
+          path: jars
+
+      - name: Set up SSH (pinned host key)
+        env:
+          SSH_KEY: ${{ secrets.VM_SSH_KEY }}
+          HOST_KEY: ${{ secrets.VM_HOST_KEY }}
+        run: |
+          set -eu
+          for v in SSH_KEY HOST_KEY; do
+            [ -n "${!v}" ] || { echo "::error::secret for $v is not set"; exit 1; }
+          done
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$SSH_KEY"  > ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
+          printf '%s\n' "$HOST_KEY" > ~/.ssh/known_hosts
+          printf 'Host *\n  IdentityFile ~/.ssh/id_deploy\n  StrictHostKeyChecking yes\n  ConnectTimeout 20\n  ServerAliveInterval 30\n' > ~/.ssh/config
+
+      - name: Update repo on the VM to this commit
+        run: |
+          ssh "$VM" "set -e
+            cd $APP_DIR
+            git fetch --quiet origin main
+            git merge --ff-only ${{ github.sha }}   # refuses if files were edited on the VM
+            git log --oneline -1"
+
+      - name: Stop backend services
+        run: ssh "$VM" "cd $APP_DIR/backend && sh stop.sh prod backend"
+
+      - name: Upload new JARs
+        run: |
+          for dir in jars/*/; do
+            svc="$(basename "$dir")"
+            ssh "$VM" "mkdir -p $APP_DIR/backend/$svc/target"
+            scp -q "$dir"*.jar "$VM:$APP_DIR/backend/$svc/target/"
+          done
+
+      - name: Start backend services
+        run: ssh "$VM" "cd $APP_DIR/backend && sh start.sh prod backend"
+
+      - name: Health check
+        run: |
+          for i in $(seq 1 30); do
+            if ssh "$VM" "curl -sf -m 5 http://localhost:8080/actuator/health >/dev/null"; then
+              echo "Gateway is healthy — deploy complete"; exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::Gateway did not become healthy within 5 minutes"
+          ssh "$VM" "tail -40 $APP_DIR/backend/logs/api-gateway.log" || true
+          exit 1
